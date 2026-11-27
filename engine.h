@@ -12,10 +12,11 @@
 #include <time.h>
 
 
-#define INF_VALUE         2000000
-#define MATE_VALUE        1000000
-#define MAX_PLY           256
-#define MATE_BOUND_VALUE  (MATE_VALUE - MAX_PLY)
+#define INF_VALUE           2000000
+#define MATE_VALUE          1000000
+#define MAX_PLY             256
+#define MATE_BOUND_VALUE    (MATE_VALUE - MAX_PLY)
+#define PROBABLY_MATE_VALUE (MATE_BOUND_VALUE - MAX_PLY)
 
 #define TT_MOVE_VALUE     MATE_VALUE
 #define KILLER_1_VALUE    9500
@@ -209,12 +210,13 @@ static_assert(bit_count(TRANSPOSITION_TABLE_SIZE) == 1, "Bit count of not 1 brea
 
 transposition_t transposition_table[TRANSPOSITION_TABLE_SIZE];
 
+typedef std::chrono::milliseconds::rep time_ms_t;
 
 typedef struct {
     u64 nodes;                         // checked nodes count
     u64 max_nodes;
-    clock_t start_ms;
-    i32 max_time_ms;
+    time_ms_t start_ms;
+    time_ms_t max_time_ms;
     i32 history_from;                  // initial pos.history_count - 1
     i32 depth;                         // also check so we dont stop on depth == 1
     move_t killers[MAX_PLY][2];        // https://chessprogramming.org/Killer_Heuristic
@@ -230,7 +232,7 @@ i32 positions_searched = 0;
 
 typedef struct {
     u64 max_nodes;   // check every 2048 nodes, 0 to off this limit
-    i32 max_time_ms; // 0 to off this limit
+    time_ms_t max_time_ms; // 0 to off this limit
     i32 max_depth;   // 0 to off this limit
 } search_limits_t;
 
@@ -238,7 +240,7 @@ typedef struct {
     u64 nodes;
     move_t move; // 0 if no legal moves
     i32 score;
-    i32 time_ms;
+    time_ms_t time_ms;
     i32 depth;
 } search_result_t;
 rigtorp::Seqlock<search_result_t> public_res; // we have one writer and one reader, with seqlock writer never blocks
@@ -250,17 +252,20 @@ std::atomic<bool> search_stop_requested{false};
 
 void print_search_result(position_t* pos, search_result_t res){
     printf("%3d search result:\n", positions_searched);
-    i32 time_ms = res.time_ms <= 0 ? 1 : res.time_ms;
+    time_ms_t time_ms = res.time_ms <= 0 ? 1 : res.time_ms;
     double nodes_per_second = ((double)res.nodes / time_ms) * 1000.0;
     double mn_per_sec = nodes_per_second / 1000000.0;
-    printf("Checked nodes: %10llu at depth: %3d for %5dms at %2.1lf Mn/s\n", res.nodes, res.depth, time_ms, mn_per_sec);
+    printf("Checked nodes: %10llu at depth: %3d for %5lldms at %2.1lf Mn/s\n", res.nodes, res.depth, time_ms, mn_per_sec);
     char best_move_pgn[10] = { 0 };
     write_move_pgn(best_move_pgn, pos, res.move);
     printf("Got best move: %s with score: %d\n", best_move_pgn, res.score);
 }
 
+static force_inline time_ms_t time_now_ms(){
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 static force_inline i32 search_time_elapsed_ms(){
-    return (i32)(((u64)(clock() - search_state.start_ms) * 1000) / CLOCKS_PER_SEC);
+    return time_now_ms() - search_state.start_ms;
 }
 static force_inline void check_stop(){
     if(!search_state.can_stop) return;
@@ -416,7 +421,11 @@ static inline i32 evaluate_relative(position_t* pos) {
     i32 mg_phase = phase;
     if(mg_phase > 24) mg_phase = 24; // in case of early promotion
     i32 eg_phase = 24 - mg_phase;
-    return (mg_score * mg_phase + eg_score * eg_phase) / 24;
+    i32 res = (mg_score * mg_phase + eg_score * eg_phase) / 24;
+
+    res -= res * pos->halfmove_clock / 200; // combat shuffling
+
+    return res;
 }
 
 
@@ -629,13 +638,13 @@ static search_result_t _search_position(position_t* pos, search_limits_t limits)
     public_res.store({0, 0, 0, 0, 0});
 
     limits.max_depth   = clamp(limits.max_depth,   0, MAX_PLY - 1);
-    limits.max_time_ms = clamp(limits.max_time_ms, 0, 99999);
+    limits.max_time_ms = clamp(limits.max_time_ms, 0ll, 99999ll);
     i32 max_depth = limits.max_depth == 0 ? MAX_PLY - 1 : limits.max_depth; // max depth for 0
 
     // reset_engine();
 
     search_state = { 0 };
-    search_state.start_ms = clock();
+    search_state.start_ms = time_now_ms();
     search_state.max_nodes = limits.max_nodes;
     search_state.max_time_ms = limits.max_time_ms;
     search_state.history_from = pos->history_count - 1;
@@ -698,7 +707,10 @@ static search_result_t _search_position(position_t* pos, search_limits_t limits)
             }
             break;
         }
-        if(res.score >= MATE_BOUND_VALUE && (MATE_VALUE - res.score <= depth)) break; // found shortest mate (it fits in depth (that iteratively increases))
+
+        // found shortest mate (it fits in depth (that iteratively increases))
+        i32 score_abs = abs(res.score);
+        if(score_abs >=  MATE_BOUND_VALUE && (MATE_VALUE - score_abs <= depth)) break;
         // if(moves_count == 1 && limits.max_time_ms) break; // 1 move, so dont think if dont need to (incorrect position score if we break here)
 
         // set best move first for next iterations
@@ -748,21 +760,6 @@ void clean_engine(){
     stop_search();
 }
 
-
-// returns best move for the side to move (0 if there are no legal moves); score is from the mover's perspective
-// move_t find_best_move(position_t* pos, i32 depth, i32* out_score){
-//     search_limits_t limits = { 0 };
-//     limits.max_depth = depth < 1 ? 1 : depth;
-
-//     search_result_t res = _search_position(pos, limits);
-
-//     printf("Searched %llu nodes at %d depth\n", res.nodes, res.depth);
-
-//     bool black = pos->blacks_turn;
-//     i32 whites_perspetive = black ? -res.score : res.score;
-//     if(out_score) *out_score = (res.move == 0 ? (in_check(pos, black) ? -MATE_VALUE : 0) : whites_perspetive);
-//     return res.move;
-// }
 
 
 // perft: number of leaf nodes, for verifying move generation

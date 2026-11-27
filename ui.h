@@ -9,6 +9,9 @@
 #define RAYGUI_IMPLEMENTATION
 #include "raygui.h"
 
+#include <iostream>
+#include <chrono>
+
 
 #define ENGINE_DEFAULT_ACTIVATE 1
 

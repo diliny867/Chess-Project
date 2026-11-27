@@ -32,6 +32,11 @@ force_inline i32 clamp(i32 value, i32 min, i32 max){
     if(value > max) return max;
     return value;
 }
+force_inline i64 clamp(i64 value, i64 min, i64 max){
+    if(value < min) return min;
+    if(value > max) return max;
+    return value;
+}
 
 force_inline i32 min(i32 a, i32 b){
     if(a < b) return a;
