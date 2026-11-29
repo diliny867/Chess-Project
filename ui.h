@@ -1105,7 +1105,7 @@ void poll_events(position_t* pos){
             if(engine_active) ui_start_search(pos);
             PlaySound(sounds[SOUND_GAME_START]);
         }else{
-            char* pgn = moves_to_pgn(pos, halfmoves, halfmoves_count);
+            char* pgn = moves_to_pgn(&start_position, halfmoves, halfmoves_count);
             SetClipboardText(pgn);
             PlaySound(sounds[SOUND_NOTIFY]);
             printf("PGN of current position: %s\n", pgn);

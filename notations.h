@@ -366,12 +366,14 @@ char* moves_to_pgn(position_t* pos, move_t* halfmoves, i32 count){
     static i32 buffer_index = 0;
     char* pgn_buffer = buffers[buffer_index++];
     if(buffer_index >= 4) buffer_index = 0;
+    position_t pos_tmp = *pos;
 
     i32 written = 0;
     for(i32 i = 0; i < count; i++){
         if(i % 2 == 0) written += sprintf(pgn_buffer + written, "%d. ", i / 2 + 1);
-        written += write_move_pgn(pgn_buffer + written, pos, halfmoves[i]);
+        written += write_move_pgn(pgn_buffer + written, &pos_tmp, halfmoves[i]);
         written += sprintf(pgn_buffer + written, " ");
+        do_move(&pos_tmp, halfmoves[i]);
     }
 
     return pgn_buffer;
