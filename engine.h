@@ -673,7 +673,7 @@ static search_result_t _search_position(position_t* pos, search_limits_t limits)
 
     // reset_engine();
 
-    search_state = { 0 };
+    memset(&search_state, 0, sizeof(search_state));
     search_state.start_ms = time_now_ms();
     search_state.max_nodes = limits.max_nodes;
     search_state.max_time_ms = limits.max_time_ms;
@@ -785,11 +785,15 @@ void start_search(position_t* pos, search_limits_t limits){
     search_stop_requested.store(false);
 
     position_t local_pos = *pos;
-    search_thread = std::thread([local_pos, limits]() mutable { // copy these by value
+    u64* history_local = (u64*)malloc(MAX_HISTORY * sizeof(position_history[0]));
+    memcpy(history_local, position_history, local_pos.history_count * sizeof(u64)); // so threads get local copy
+
+    search_thread = std::thread([local_pos, limits, history_local]() mutable { // copy these by value
+        memcpy(position_history, history_local, local_pos.history_count * sizeof(u64)); // its thread_local
         search_result_t res = _search_position(&local_pos, limits);
         public_res.store(res);
-        search_running.store(false);
         print_search_result(&local_pos, res);
+        search_running.store(false);
     });
 }
 

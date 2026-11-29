@@ -253,7 +253,7 @@ typedef struct {
 
 // Hashes of all positions of the current game or search
 #define MAX_HISTORY 20000
-u64 position_history[MAX_HISTORY];
+thread_local u64 position_history[MAX_HISTORY];
 
 u64 zobrist_pieces[CCOLOR_COUNT][PIECE_MAX][64];
 u64 zobrist_castling[16]; // indexed by castling_index
@@ -923,6 +923,7 @@ static i32 add_promotions(move_t* moves, i32 count, bool black, i32 from, i32 to
 
 // captures_only: captures, en passant and promotions, used by quiescence search
 static force_inline i32 fill_piece_moves(position_t* pos, i32 from, piece_t piece, move_t* moves, i32 move_count, bool legal, bool captures_only){
+    if(legal) ensure_setup(pos);
     bool black = pos->blacks_turn;
     i32 to, captured;
 
@@ -1267,7 +1268,6 @@ void do_move_lazy(position_t* pos, move_t move){
         pieces_in_squares[rook_from] = EMPTY_PIECE;
         pieces_in_squares[rook_to] = ROOK;
         pos->hash ^= zobrist_pieces[black][ROOK][rook_from] ^ zobrist_pieces[black][ROOK][rook_to];
-        irreversible = true;
     } break;
     default:
         break;
