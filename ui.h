@@ -25,6 +25,8 @@ i32 hover_index = NUL_INDEX;
 bool mouse_over_board = false;
 bool mouse_over_menu = false;
 
+bool exit_window = false;
+
 i32 selected_index = NUL_INDEX;
 i32 last_turn[2] = { NUL_INDEX, NUL_INDEX };
 piece_t selected_piece = EMPTY_PIECE;
@@ -944,7 +946,7 @@ void draw_help_menu(){
     i32 x_pos = 60;
     i32 y_pos = 80;
     i32 y_inc = font_size + 20;
-    DrawText("H to open/close this menu", x_pos, post_increase(&y_pos, y_inc), font_size, EVAL_WHITE);
+    DrawText("LSHIFT+ESC to exit", x_pos, post_increase(&y_pos, y_inc), font_size, EVAL_WHITE);
     DrawText("M to mute sounds", x_pos, post_increase(&y_pos, y_inc), font_size, EVAL_WHITE);
     DrawText("LEFT/RIGHT to move around in move history", x_pos, post_increase(&y_pos, y_inc), font_size, EVAL_WHITE);
     DrawText("UP/DOWN to go to first/last move in move history", x_pos, post_increase(&y_pos, y_inc), font_size, EVAL_WHITE);
@@ -969,6 +971,8 @@ void draw_menu(position_t* pos){
 void init_draw(){
     SetConfigFlags(FLAG_MSAA_4X_HINT);
     InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Chess");
+
+    SetExitKey(KEY_NULL);
 
     InitAudioDevice();
 
@@ -1169,6 +1173,13 @@ void poll_events(position_t* pos){
     mouse_over_board = mouse_is_over_board();
     hover_index = position_to_index(mouse_x, mouse_y);
 
+    if(IsKeyPressed(KEY_ESCAPE)){
+        help_menu_open = false;
+        if(IsKeyDown(KEY_LEFT_SHIFT)){
+            exit_window = true;
+            return;
+        }
+    }
 
     if(IsKeyPressed(KEY_M)){
         if(GetMasterVolume() == 0.0f) SetMasterVolume(1.0f);
@@ -1401,7 +1412,7 @@ void chess_ui_run(){
 
     restart_game(&position);
 
-    while (!WindowShouldClose()){
+    while (!WindowShouldClose() && !exit_window){
         poll_events(&position);
 
         draw_all(&position);
