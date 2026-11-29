@@ -51,8 +51,13 @@ bool doing_arrow = false;
 i32 evaluation_bar = 0;
 i32 engine_active = ENGINE_DEFAULT_ACTIVATE;
 move_t best_move = 0;
+move_t best_move_line[RESULT_PV_MAX_LENGTH] = { 0 };
+i32 best_line_length = 0;
 i32 depth_searched = 0;
 char best_move_pgn[10] = { 0 };
+char best_move_line_text[RESULT_PV_MAX_LENGTH * 20] = { 0 };
+i32 best_move_line_text_start_indices[RESULT_PV_MAX_LENGTH] = { 0 };
+i32 best_move_line_text_char_counts[RESULT_PV_MAX_LENGTH] = { 0 };
 bool best_move_for_black = false;
 bool search_started = false;
 
@@ -287,10 +292,14 @@ void after_move(position_t* pos){
 
     if(is_checkmate(pos)){
         game_state = CHECKMATE;
+        best_move = 0;
+        best_line_length = 0;
         // PlaySound(sounds[SOUND_NOTIFY]);
         return;
     }else if(is_draw(pos)){
         game_state = DRAW;
+        best_move = 0;
+        best_line_length = 0;
         // PlaySound(sounds[SOUND_NOTIFY]);
         return;
     }else{
@@ -590,6 +599,48 @@ i32 pgn_to_icon_id(char pgn){
     }
 }
 
+void move_rewrite_with_icon_code(char* buf, char* text){
+    if(buf == NULL || text == NULL) return;
+
+    i32 icon_id = pgn_to_icon_id(text[0]);
+    i32 advance = icon_id != ICON_NONE && icon_id != ICON_PAWN && icon_id != ICON_CASTLING ? 1 : 0;
+    strcpy(buf, GuiIconText(icon_id, text + advance));
+}
+void draw_move_with_icon(char* move_text, i32 x, i32 y, i32 font_size, Color color){
+    char buf[20] = { 0 };
+    move_rewrite_with_icon_code(buf, move_text);
+    if(best_move != 0){ // turn exists
+        i32 old_text_size = GuiGetStyle(DEFAULT, TEXT_SIZE);
+        GuiSetStyle(DEFAULT, TEXT_SIZE, font_size);
+        GuiDrawText(buf, (Rectangle){ x, y, 999, 0 }, TEXT_ALIGN_LEFT, color);
+        GuiSetStyle(DEFAULT, TEXT_SIZE, old_text_size);
+    }
+}
+
+i32 gui_hover_button(Rectangle bounds, const char *text){
+    int old_button_color         = GuiGetStyle(BUTTON, BASE_COLOR_NORMAL);
+    int old_button_focused_color = GuiGetStyle(BUTTON, BASE_COLOR_FOCUSED);
+    int old_button_pressed_color = GuiGetStyle(BUTTON, BASE_COLOR_PRESSED);
+    int old_button_border_color  = GuiGetStyle(BUTTON, BORDER_COLOR_NORMAL);
+    int old_button_border_width  = GuiGetStyle(BUTTON, BORDER_WIDTH);
+
+    GuiSetStyle(BUTTON, BASE_COLOR_NORMAL,    0x00000000);
+    GuiSetStyle(BUTTON, BASE_COLOR_FOCUSED,   0xffffff0f);
+    GuiSetStyle(BUTTON, BASE_COLOR_PRESSED,   0xffffff1f);
+    GuiSetStyle(BUTTON, BORDER_COLOR_NORMAL,  0x00000000);
+    GuiSetStyle(BUTTON, BORDER_WIDTH, 0);
+
+    i32 res = GuiButton(bounds, text);
+
+    GuiSetStyle(BUTTON, BASE_COLOR_NORMAL,   old_button_color);
+    GuiSetStyle(BUTTON, BASE_COLOR_FOCUSED,  old_button_focused_color);
+    GuiSetStyle(BUTTON, BASE_COLOR_PRESSED,  old_button_pressed_color);
+    GuiSetStyle(BUTTON, BORDER_COLOR_NORMAL, old_button_border_color);
+    GuiSetStyle(BUTTON, BORDER_WIDTH,        old_button_border_width);
+
+    return res;
+}
+
 f32 ease_value(f32 val, f32 target, f32 dt, f32 speed){
     f32 t = 1.f - expf(-speed * dt);
     return val + (target - val) * t;
@@ -599,26 +650,21 @@ f32 calculate_eval_white_percent(i32 eval){
     return 0.5f + 0.5f * (2.f / (1.f + exp(-0.00368208f * eval)) - 1.f);
 }
 void draw_eval_bar(position_t* pos){
+
+    // eval bar
     i32 eval_x_pos = SCREEN_BOARD_SIZE + SCREEN_EVAL_BAR_OFFSET;
     i32 eval_y_offset = 16;
     i32 eval_width = 20;
     i32 eval_height = SCREEN_HEIGHT - eval_y_offset * 2;
-
-    // f32 roundness = 1.f;
-    // i32 roundned_side_size = eval_width * roundness;
-
     f32 white_eval_target = calculate_eval_white_percent(evaluation_bar);
     static f32 white_eval_percent = 0.5f;
     white_eval_percent = ease_value(white_eval_percent, white_eval_target, GetFrameTime(), 4.f);
     i32 white_eval_height = white_eval_percent * eval_height;
 
-    // DrawRectangle(SCREEN_BOARD_SIZE, 0, SCREEN_EVAL_WIDTH, SCREEN_HEIGHT, EVAL_BACKGROUND);
-
     DrawRectangle(eval_x_pos, eval_y_offset, eval_width, eval_height, EVAL_BAR_BACKGROUND);
     DrawRectangle(eval_x_pos, eval_y_offset + eval_height - white_eval_height, eval_width, white_eval_height, EVAL_WHITE);
-    // DrawRectangleRounded((Rectangle){ eval_x_pos, eval_y_offset, eval_width, eval_height }, roundness, 8, EVAL_BAR_BACKGROUND);
-    // DrawRectangleRounded((Rectangle){ eval_x_pos, eval_y_offset + eval_height - white_eval_height, eval_width, white_eval_height }, roundness, 8, EVAL_WHITE);
 
+    // draw eval value
     f32 eval_number = evaluation_bar / 100.f;
 
     i32 eval_number_x_pos = SCREEN_BOARD_SIZE + SCREEN_EVAL_WIDTH + 10;
@@ -637,27 +683,74 @@ void draw_eval_bar(position_t* pos){
     }
     DrawText(eval_text, eval_number_x_pos, eval_number_y_pos, font_size, EVAL_WHITE);
 
+    // draw eval depth
     Color depth_color = is_search_running() ? EVAL_GRAY : EVAL_BLACK;
     const char* depth_text = TextFormat("D %d", depth_searched);
     i32 depth_font_size = 18;
     i32 depth_x_offset = MeasureText(eval_text, font_size) + 8;
     DrawText(depth_text, eval_number_x_pos + depth_x_offset, eval_number_y_pos + depth_font_size, depth_font_size, depth_color);
 
+    // draw best move
     Color best_move_color = best_move_for_black ? EVAL_BLACK : EVAL_WHITE;
-    i32 old_text_size = GuiGetStyle(DEFAULT, TEXT_SIZE);
     i32 best_move_font_size = 20;
     i32 best_move_x_pos = eval_number_x_pos + 130; // SCREEN_BOARD_SIZE + SCREEN_EVAL_WIDTH + 120;
     i32 best_move_y_pos = eval_number_y_pos + font_size - best_move_font_size + 2; // 74;
-    char best_move_text[20] = { 0 };
-    i32 icon_id = pgn_to_icon_id(best_move_pgn[0]);
-    i32 advance = icon_id != ICON_NONE && icon_id != ICON_PAWN && icon_id != ICON_CASTLING ? 1 : 0;
-    strcpy(best_move_text, GuiIconText(icon_id, best_move_pgn + advance));
-    if(best_move != 0){ // turn exists
-        GuiSetStyle(DEFAULT, TEXT_SIZE, best_move_font_size);
-        GuiDrawText(best_move_text, (Rectangle){ best_move_x_pos, best_move_y_pos, 999, 0 }, TEXT_ALIGN_LEFT, best_move_color);
-        GuiSetStyle(DEFAULT, TEXT_SIZE, old_text_size);
+    draw_move_with_icon(best_move_pgn, best_move_x_pos, best_move_y_pos, best_move_font_size, best_move_color);
+
+    // draw best move line
+    i32 old_font_size = GuiGetStyle(DEFAULT, TEXT_SIZE);
+    i32 best_line_font_size = 12;
+    GuiSetStyle(DEFAULT, TEXT_SIZE, best_line_font_size);
+    char* line_text = best_move_line_text;
+    i32 best_line_width = 280;
+    i32 best_line_height = best_line_font_size * 2;
+    i32 best_line_x_pos = SCREEN_BOARD_SIZE + SCREEN_EVAL_WIDTH + (SCREEN_CONTROLS_WIDTH - best_line_width) / 2;
+    i32 best_line_y_pos = 110 - best_line_font_size * 2;
+
+    // full code as bg
+    GuiLabel((Rectangle){ best_line_x_pos, best_line_y_pos, best_line_width, best_line_height }, line_text);
+
+    i32 line_move_clicked = -1;
+    // buttons for each line move
+    for(i32 i = 0; i < best_line_length; i++){
+        i32 index = best_move_line_text_start_indices[i];
+
+        // measure where to start from
+        char prev_char = line_text[index];
+        line_text[index] = '\0';
+        i32 offset = MeasureText(line_text, best_line_font_size);
+        line_text[index] = prev_char;
+
+        // measure width
+        i32 end = index + best_move_line_text_char_counts[i] + 1;
+        prev_char = line_text[end];
+        line_text[end] = '\0'; // to count n charaters
+        i32 width = MeasureText(line_text + index, best_line_font_size);
+        // line_text[end] = prev_char; // dont revert right now
+
+        bool exit = false;
+        if(offset + width > best_line_width){
+            exit = true;
+            width = best_line_width - offset;
+        }
+        if(gui_hover_button({ best_line_x_pos + offset, best_line_y_pos, width, best_line_height }, "")){
+            line_move_clicked = i;
+            break;
+        }
+        line_text[end] = prev_char;
+        if(exit) break;
     }
-    // DrawText(best_move_text, best_move_x_pos, best_move_y_pos, best_move_font_size, EVAL_WHITE);
+
+    // load this move
+    if(line_move_clicked != -1){
+        for(i32 i = 0; i <= line_move_clicked; i++){
+            ui_do_move(pos, best_move_line[i]);
+            after_move(pos);
+        }
+        play_move_sound(pos, best_move_line[line_move_clicked]);
+    }
+
+    GuiSetStyle(DEFAULT, TEXT_SIZE, old_font_size);
 }
 void draw_eval(position_t* pos){
     if(engine_active){
@@ -669,10 +762,6 @@ void draw_eval(position_t* pos){
         if(engine_active) ui_start_search(pos); // engine activated
         else              ui_stop_search();
     }
-
-    // GuiSetStyle(SLIDER, SLIDER_PADDING, 2);
-    // GuiToggleSlider((Rectangle){ 900, 480 + 20, 140, 30 }, "ON;OFF", &engine_active);
-    // GuiSetStyle(SLIDER, SLIDER_PADDING, 0);
 }
 void draw_played_turn_entry(position_t* pos, i32 x, i32 y, i32 width, i32 height, i32 halfmove, bool show_pieces_as_icons){
     char* halfmove1 = halfmoves_pgn[halfmove];
@@ -680,17 +769,13 @@ void draw_played_turn_entry(position_t* pos, i32 x, i32 y, i32 width, i32 height
     char halfmove1_text[20] = { 0 };
     char halfmove2_text[20] = { 0 };
     if(show_pieces_as_icons){ // replace first char with icon
-        i32 icon1_id = pgn_to_icon_id(halfmove1[0]);
-        i32 advance1 = icon1_id != ICON_NONE && icon1_id != ICON_PAWN && icon1_id != ICON_CASTLING ? 1 : 0;
-        strcpy(halfmove1_text, GuiIconText(icon1_id, halfmove1 + advance1));
-        if(halfmove2 != NULL){
-            i32 icon2_id = pgn_to_icon_id(halfmove2[0]);
-            i32 advance2 = icon2_id != ICON_NONE && icon2_id != ICON_PAWN && icon2_id != ICON_CASTLING ? 1 : 0;
-            strcpy(halfmove2_text, GuiIconText(icon2_id, halfmove2 + advance2));
-        }
+        move_rewrite_with_icon_code(halfmove1_text, halfmove1);
+        if(halfmove2 != NULL)
+            move_rewrite_with_icon_code(halfmove2_text, halfmove2);
     }else{
         strcpy(halfmove1_text, halfmove1);
-        if(halfmove2 != NULL) strcpy(halfmove2_text, halfmove2);
+        if(halfmove2 != NULL)
+            strcpy(halfmove2_text, halfmove2);
     }
     i32 turn = halfmove/2 + 1;
     const char* turn_text = TextFormat("%d", turn);
@@ -726,8 +811,7 @@ void draw_played_turn_entry(position_t* pos, i32 x, i32 y, i32 width, i32 height
     i32 pgn_halfmove_text_max_width = (width - turn_text_max_width) / 2;
     i32 pgn_white_x_pos = turn_text_x_pos + turn_text_max_width;
     i32 pgn_white_y_pos = turn_text_y_pos;
-    // GuiDrawText(halfmove1, (Rectangle){ pgn_white_x_pos, pgn_white_y_pos, pgn_halfmove_text_max_width, height }, TEXT_ALIGN_CENTER, WHITE);
-    if(GuiButton((Rectangle){ pgn_white_x_pos, pgn_white_y_pos, pgn_halfmove_text_max_width, height }, halfmove1_text) && game_state == GAME){
+    if(GuiButton((Rectangle){ pgn_white_x_pos, pgn_white_y_pos, pgn_halfmove_text_max_width, height }, halfmove1_text) && halfmoves_at != halfmove + 1){
         load_at_halfmove(pos, halfmove + 1);
         play_move_sound(pos, halfmoves[halfmove]);
     }
@@ -735,8 +819,7 @@ void draw_played_turn_entry(position_t* pos, i32 x, i32 y, i32 width, i32 height
     i32 pgn_black_x_pos = pgn_white_x_pos + pgn_halfmove_text_max_width;
     i32 pgn_black_y_pos = turn_text_y_pos;
     if(halfmove2 != NULL){
-        // GuiDrawText(halfmove2, (Rectangle){ pgn_black_x_pos, pgn_black_y_pos, pgn_halfmove_text_max_width, height }, TEXT_ALIGN_CENTER, WHITE);
-        if(GuiButton((Rectangle){ pgn_black_x_pos, pgn_black_y_pos, pgn_halfmove_text_max_width, height }, halfmove2_text) && game_state == GAME){
+        if(GuiButton((Rectangle){ pgn_black_x_pos, pgn_black_y_pos, pgn_halfmove_text_max_width, height }, halfmove2_text)&& halfmoves_at != halfmove + 2){
             load_at_halfmove(pos, halfmove + 2);
             play_move_sound(pos, halfmoves[halfmove + 1]);
         }
@@ -1062,6 +1145,8 @@ void reset_engine_ui(){
     evaluation_bar = 0;
     best_move = 0;
     best_move_pgn[0] = '\0';
+    best_line_length = 0;
+    // best_move_line_text[0] = '\0';
     best_move_for_black = false;
 }
 void clear_halfmoves(){
@@ -1160,8 +1245,29 @@ void poll_events(position_t* pos){
         search_result_t res = poll_current_result();
         // print_search_result(pos, res);
         best_move = res.move;
+        best_line_length = res.pv_length;
+        memcpy(best_move_line, res.pv, best_line_length * sizeof(move_t));
         depth_searched = res.depth;
         write_move_pgn(best_move_pgn, pos, best_move);
+
+        // write_move_line(best_move_line_text, pos, res.pv, res.pv_length);
+        char line_move_buf[20];
+        position_t pos_tmp = *pos;
+        i32 black = (i32)pos->blacks_turn;
+        i32 written = 0;
+        for(i32 i = 0; i < res.pv_length; i++){
+            if(i == 0 && black){
+                written += sprintf(best_move_line_text + written, "%d... ", pos_tmp.turns_passed/2 + 1);
+            }else if(i % 2 == black){
+                written += sprintf(best_move_line_text + written, "%d. ",   pos_tmp.turns_passed/2 + 1);
+            }
+            best_move_line_text_char_counts[i] = write_move_pgn(line_move_buf, &pos_tmp, res.pv[i]);
+            best_move_line_text_start_indices[i] = written;
+
+            written += sprintf(best_move_line_text + written, "%s ", line_move_buf);
+            do_move(&pos_tmp, res.pv[i]);
+        }
+
         best_move_for_black = pos->blacks_turn;
         evaluation_bar = res.score;
         if(best_move_for_black) evaluation_bar = -res.score;
