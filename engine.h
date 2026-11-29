@@ -26,6 +26,9 @@
 #define PRUNING_DELTA     200
 
 
+#define RESULT_PV_MAX_LENGTH 8
+static_assert(RESULT_PV_MAX_LENGTH > 0);
+
 #define COMMUNICATION_CHECK_MASK 4095
 
 
@@ -243,6 +246,8 @@ typedef struct {
     i32 score;
     time_ms_t time_ms;
     i32 depth;
+    move_t pv[RESULT_PV_MAX_LENGTH];
+    i32 pv_length;
 } search_result_t;
 rigtorp::Seqlock<search_result_t> public_res; // we have one writer and one reader, with seqlock writer never blocks
 
@@ -251,15 +256,35 @@ std::atomic<bool> search_running{false};
 std::atomic<bool> search_stop_requested{false};
 
 
+i32 write_move_line(char* buf, position_t* pos, move_t* line, i32 line_length){
+    i32 written = 0;
+    position_t pos_tmp = *pos;
+    i32 black = (i32)pos->blacks_turn;
+    for(i32 i = 0; i < line_length; i++){
+        if(i == 0 && black){
+            written += sprintf(buf + written, "%d... ", pos_tmp.turns_passed/2 + 1);
+        }else if(i % 2 == black){
+            written += sprintf(buf + written, "%d. ",   pos_tmp.turns_passed/2 + 1);
+        }
+        written += write_move_pgn(buf + written, &pos_tmp, line[i]);
+        written += sprintf(buf + written, " ");
+        do_move(&pos_tmp, line[i]);
+    }
+    return written;
+}
 void print_search_result(position_t* pos, search_result_t res){
     printf("%3d search result:\n", positions_searched);
     time_ms_t time_ms = res.time_ms <= 0 ? 1 : res.time_ms;
     double nodes_per_second = ((double)res.nodes / time_ms) * 1000.0;
     double mn_per_sec = nodes_per_second / 1000000.0;
     printf("Checked nodes: %10llu at depth: %3d for %5lldms at %2.1lf Mn/s\n", res.nodes, res.depth, time_ms, mn_per_sec);
-    char best_move_pgn[10] = { 0 };
-    write_move_pgn(best_move_pgn, pos, res.move);
-    printf("Got best move: %s with score: %d\n", best_move_pgn, res.score);
+    char move_pgn[10] = { 0 };
+    write_move_pgn(move_pgn, pos, res.move);
+    printf("Got best move: %s with score: %d\n", move_pgn, res.score);
+
+    char line_buf[RESULT_PV_MAX_LENGTH * 20];
+    write_move_line(line_buf, pos, res.pv, res.pv_length);
+    printf("Line: %s\n", line_buf);
 }
 
 static force_inline time_ms_t time_now_ms(){
@@ -378,7 +403,7 @@ void init_piece_tables(){
 }
 void reset_engine(){
     clear_tt();
-    public_res.store({0, 0, 0, 0, 0});
+    public_res.store({0, 0, 0, 0, 0, { 0 }, 0});
 }
 void init_engine(){
     init_piece_tables();
@@ -640,7 +665,7 @@ static i32 search_node(position_t* pos, i32 alpha, i32 beta, i32 depth, i32 ply,
 static search_result_t _search_position(position_t* pos, search_limits_t limits){
     positions_searched++;
 
-    public_res.store({0, 0, 0, 0, 0});
+    public_res.store({0, 0, 0, 0, 0, { 0 }, 0});
 
     limits.max_depth   = clamp(limits.max_depth,   0, MAX_PLY - 1);
     limits.max_time_ms = clamp(limits.max_time_ms, 0ll, 99999ll);
@@ -700,6 +725,10 @@ static search_result_t _search_position(position_t* pos, search_limits_t limits)
                 res.move = move;
                 res.score = score;
                 res.depth = depth;
+                i32 pv_length = minv(search_state.pv_length[1], RESULT_PV_MAX_LENGTH - 1);
+                res.pv[0] = move;
+                memcpy(&res.pv[1], search_state.pv[1], pv_length * sizeof(move_t));
+                res.pv_length = pv_length + 1;
             }
         }
         if(search_state.stop){
