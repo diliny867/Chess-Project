@@ -190,6 +190,7 @@ i32 passed_pawn_increase_table[64] = {
 };
 i32 passed_pawn_increase[CCOLOR_COUNT][64];
 
+i32 promote_increase[PIECE_MAX] = { 0, 0, -2500, -5000, -1500, 20000, 0 };
 
 // https://web.archive.org/web/20071031100051/http://www.brucemo.com/compchess/programming/hashing.htm
 typedef enum {
@@ -274,15 +275,15 @@ static force_inline void check_stop(){
     }
 }
 
+static inline void communicate(){
+    check_stop();
+}
+
 bool is_search_running(){
     return search_running.load();
 }
-// void request_search_stop(){
-//     search_stop_requested.store(true);
-// }
-
-static inline void communicate(){
-    check_stop();
+void request_search_stop(){
+    search_stop_requested.store(true);
 }
 search_result_t poll_current_result(){
     return public_res.load();
@@ -434,9 +435,13 @@ static inline i32 evaluate_relative(position_t* pos) {
 static force_inline i32 score_move(move_t move){
     i32 score = 0;
     i32 captured = move_get_spec2(move);
-    if(captured) score = piece_values_mg[captured] * 16 - move_get_piece(move) + 10000; // all captures before quiet moves
+    if(captured){
+        piece_t piece = move_get_piece(move);
+        score += piece_values_mg[captured] * 16 - piece_values_mg[piece] + 20000; // all captures before quiet moves
+    }
     if(move_get_type(move) == PROMOTION){
-        score += (move_get_spec1(move) == QUEEN) ? 20000 : -5000;
+        piece_t promote_piece = move_get_spec1(move);
+        score += promote_increase[promote_piece] + piece_values_mg[promote_piece] - piece_values_mg[PAWN];
     }
     return score;
 }
@@ -695,18 +700,19 @@ static search_result_t _search_position(position_t* pos, search_limits_t limits)
                 res.move = move;
                 res.score = score;
                 res.depth = depth;
-                public_res.store(res);
             }
         }
         if(search_state.stop){
-            // some moves were aborted but other need to be checked
+            // some moves were aborted but other are usable
             if(res.move != 0 && depth > 1){
-                res.depth = depth - 1; // last fully finished depth
-            }else{
-                res = public_res.load(); // reset res because it contains incorrect data
+                // res.depth = depth - 1; // last fully finished depth
+                public_res.store(res);
             }
             break;
         }
+        // res.nodes = search_state.nodes;
+        // res.time_ms = search_time_elapsed_ms();
+        public_res.store(res);
 
         // found shortest mate (it fits in depth (that iteratively increases))
         i32 score_abs = abs(res.score);
@@ -719,6 +725,8 @@ static search_result_t _search_position(position_t* pos, search_limits_t limits)
         moves[best_i] = tmp;
     }
 
+    // we only need to store nodes and time_ms, but we need to update is as a whole
+    res = public_res.load(); // res could be incorrect
     res.nodes = search_state.nodes;
     res.time_ms = search_time_elapsed_ms();
     public_res.store(res);
