@@ -369,11 +369,15 @@ static force_inline transposition_t* read_tt(u64 hash){
 static force_inline void write_tt(u64 hash, move_t move, i32 score, i32 depth, u8 flag, i32 ply){
     transposition_t* entry = &transposition_table[hash & (TRANSPOSITION_TABLE_SIZE - 1)];
 
-    entry->hash = hash;
-    entry->move = move;
-    entry->score = score_to_tt(score, ply);
-    entry->depth = depth > 255 ? 255 : depth;
-    entry->flag = flag;
+    bool same = hash == entry->hash;
+    if(!same || depth >= entry->depth || flag == TT_EXACT){
+        if(!move && same) move = entry->move; // keep old move if have none
+        entry->hash = hash;
+        entry->move = move;
+        entry->score = score_to_tt(score, ply);
+        entry->depth = depth > 255 ? 255 : depth;
+        entry->flag = flag;
+    }
 }
 
 
