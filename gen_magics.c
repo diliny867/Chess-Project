@@ -1,8 +1,8 @@
-
 #include "common.h"
 #include "xorshift.h"
 
 
+// results per square: magic, shift (64 - mask bits) and relevant occupancy mask
 u64 bishop_magics[64];
 u64 rook_magics[64];
 
@@ -25,6 +25,7 @@ void print_mask(u64 val){
     }
 }
 
+// prints a table as a c array, the output goes into tables.h
 #define print_tableu64(table) \
     do{ \
         printf("u64 %s[64] = {\n", #table); \
@@ -51,6 +52,7 @@ u64 next_subset(u64 subset, u64 set){
 #define min(a, b) (a) < (b) ? (a) : (b);
 #define max(a, b) (a) > (b) ? (a) : (b);
 
+// steps from a square to the board edge in a direction
 i32 get_dist_to_edge(i32 index, i32 direction){
     i32 r = index >> 3;
     i32 f = index & 7;
@@ -75,6 +77,7 @@ i32 get_dist_to_edge(i32 index, i32 direction){
     return 0;
 }
 
+// walks each direction up to (excluding) the edge and stops before a blocker from mask, origin is included
 u64 gen_attack(i32 index, i32 directions[4], u64 mask){
     u64 attack = 0;
     for(i32 i = 0; i < 4; i++){
@@ -93,10 +96,12 @@ u64 gen_attack(i32 index, i32 directions[4], u64 mask){
     return attack;
 }
 
+// squares reachable on an empty board without the edge squares and origin
 u64 gen_slider_mask(i32 index, i32 directions[4]){
     return gen_attack(index, directions, 0) & ~(1ull << index);
 }
 
+// true if the magic maps every blocker subset of mask to a slot with the same attack (equal attacks may share a slot)
 bool try_magic(u64 mask, u64 magic, u32 shift, i32 index, u64* table, i32 directions[4]){
     u64 sub = 0;
     u64 hash;
@@ -107,6 +112,7 @@ bool try_magic(u64 mask, u64 magic, u32 shift, i32 index, u64* table, i32 direct
 
         hash = (sub * magic) >> shift;
 
+        // free slot, attacks are never 0 because they include the origin
         if(table[hash] == 0){
             table[hash] = attack;
         }else if(table[hash] != attack){
@@ -118,6 +124,7 @@ bool try_magic(u64 mask, u64 magic, u32 shift, i32 index, u64* table, i32 direct
     return true;
 }
 
+// generates magic tables for a slider
 xorshift64_state xs;
 void gen_magic(i32 index, i32 directions[4], u64* magics, u32* shifts, u64* masks, bool bishop){
 
@@ -133,6 +140,7 @@ void gen_magic(i32 index, i32 directions[4], u64* magics, u32* shifts, u64* mask
     u64 magic;
     u64* table;
     bool found;
+    // try random sparse numbers until one is a valid magic
     while(true){
         magic = xorshift64(&xs) & xorshift64(&xs) & xorshift64(&xs);
 
@@ -165,6 +173,7 @@ void gen_magics(){
     }
 }
 
+// prints the tables for tables.h
 int main(){
 
     gen_magics();

@@ -5,8 +5,10 @@
 #include <stdio.h>
 #include <ctype.h>
 
+// fen letters by color and piece, ' ' for none
 char fen_piece_codes[CCOLOR_COUNT][PIECE_MAX] = { { ' ', 'P', 'N', 'B', 'R', 'Q', 'K'}, {' ', 'p', 'n', 'b', 'r', 'q', 'k'} };
 
+// piece of a fen letter (black is set for lowercase), EMPTY_PIECE if invalid
 piece_t parse_piece_fen_code(char code, bool *black){
     if(code == 'P'){ if(black) *black = false; return PAWN; }
     if(code == 'N'){ if(black) *black = false; return KNIGHT; }
@@ -25,6 +27,7 @@ piece_t parse_piece_fen_code(char code, bool *black){
     return EMPTY_PIECE;
 }
 
+// writes decimal digits without terminator, returns count
 i32 write_unsigned(char* buf, u32 num){
     i32 written = 0;
     do{
@@ -41,6 +44,7 @@ i32 write_unsigned(char* buf, u32 num){
 
     return written;
 }
+// reads decimal digits, returns chars read including the terminating non digit
 i32 read_unsigned(char* buf, u32* num){
     i32 read = 0;
     *num = 0;
@@ -54,6 +58,7 @@ i32 read_unsigned(char* buf, u32* num){
     return read;
 }
 
+// lengths of the leading whitespace / non whitespace run
 i32 measure_whitespace(char* str){
     i32 i = 0;
     while(isspace(str[i])) i++;
@@ -74,6 +79,7 @@ bool is_rank_char(char c){
 
 #define FEN_MAX 100
 #define FEN_BUFFERS 4
+// returns an entry of a static ring buffer, so a few results can be alive at once
 char* position_to_fen(position_t* pos){
     static char buffers[FEN_BUFFERS][FEN_MAX] = { 0 };
     static i32 buffer_index = 0;
@@ -154,11 +160,13 @@ char* position_to_fen(position_t* pos){
     return fen_buffer;
 }
 
+// derives the position state, returns it by value
 position_t finish_pos(position_t* pos){
     setup_position(pos);
     return *pos;
 }
 
+// parse_fen walks from index 63 down
 i32 index_reverse_file(i32 index){
     i32 rank = index / 8;
     i32 file = index % 8;
@@ -166,6 +174,7 @@ i32 index_reverse_file(i32 index){
     return new_index;
 }
 // take func ptr, so ui can provide its own handle
+// missing fields keep defaults, a broken board falls back to the start position
 position_t parse_fen(char* fen, void(*put_piece_func)(position_t* pos, bool black, piece_t piece, i32 index)){
     position_t pos = (position_t){ 0 };
     i32 readen = 0;
@@ -259,6 +268,7 @@ position_t parse_fen(char* fen, void(*put_piece_func)(position_t* pos, bool blac
 };
 
 
+// append without terminator, return chars written
 i32 append_char(char* buf, char c){
     if(c == '\0') return 0;
     buf[0] = c;
@@ -275,6 +285,7 @@ i32 append_string(char* buf, const char* str){
 
 const char* square_codes[64] = { "a1", "b1", "c1", "d1", "e1", "f1", "g1", "h1", "a2", "b2", "c2", "d2", "e2", "f2", "g2", "h2", "a3", "b3", "c3", "d3", "e3", "f3", "g3", "h3", "a4", "b4", "c4", "d4", "e4", "f4", "g4", "h4", "a5", "b5", "c5", "d5", "e5", "f5", "g5", "h5", "a6", "b6", "c6", "d6", "e6", "f6", "g6", "h6", "a7", "b7", "c7", "d7", "e7", "f7", "g7", "h7", "a8", "b8", "c8", "d8", "e8", "f8", "g8", "h8" };
 char pgn_piece_codes[PIECE_MAX] = { '\0', '\0', 'N', 'B', 'R', 'Q', 'K' };
+// code of a move played from pos, returns length
 i32 write_move_pgn(char* buf, position_t* pos, move_t move){
     bool black = move_get_color(move);
     piece_t piece = move_get_piece(move);
@@ -367,6 +378,7 @@ i32 write_move_pgn(char* buf, position_t* pos, move_t move){
 
 #define PGN_MAX 40000
 #define PGN_BUFFERS 4
+// numbered movetext from pos, returns an entry of a static ring buffer
 char* moves_to_pgn(position_t* pos, move_t* halfmoves, i32 count){
     static char buffers[PGN_BUFFERS][PGN_MAX] = { 0 };
     static i32 buffer_index = 0;
@@ -385,6 +397,7 @@ char* moves_to_pgn(position_t* pos, move_t* halfmoves, i32 count){
     return pgn_buffer;
 }
 
+// piece of a code letter, no letter is a pawn, 'O' (castling) is the king
 piece_t pgn_to_piece(char pgn){
     switch(pgn){
     case 'N': return KNIGHT;
@@ -396,6 +409,7 @@ piece_t pgn_to_piece(char pgn){
     default:  return PAWN;
     }
 }
+// matches code text against the legal moves of the given side, sets error if none fits
 move_t pgn_build_move(char* pgn, i32 count, position_t* pos, bool black, bool* error){
     if(count <= 0){
         *error = true;
@@ -520,6 +534,7 @@ move_t pgn_build_move(char* pgn, i32 count, position_t* pos, bool black, bool* e
 
     return create_move(black, from, to, move_type, piece, spec1, spec2);
 }
+// skips whitespace and measures the next word, returns chars advanced
 i32 measure_next_text(char* pgn, i32 *text_length){
     i32 readen = 0;
     readen += measure_whitespace(pgn + readen);
@@ -528,6 +543,7 @@ i32 measure_next_text(char* pgn, i32 *text_length){
     if(text_length) *text_length = readen - post_whitespace;
     return readen;
 }
+// plays one numbered pair (white move, optional black move), returns chars consumed
 i32 parse_pgn_play_next_move(char* pgn, position_t* pos, void(*do_move_func)(position_t*, move_t), bool* error){
     i32 readen = 0;
 
@@ -555,6 +571,7 @@ i32 parse_pgn_play_next_move(char* pgn, position_t* pos, void(*do_move_func)(pos
     return readen;
 }
 // take func ptr, so ui can provide its own handle
+// plays moves from the start position until the text ends or a move is invalid
 position_t parse_pgn(char* pgn, void(*do_move_func)(position_t* pos, move_t move)){
     position_t pos = { 0 };
     chess_reset(&pos);

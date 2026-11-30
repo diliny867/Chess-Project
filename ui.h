@@ -15,8 +15,10 @@
 
 #define ENGINE_DEFAULT_ACTIVATE 1
 
+// no square, nothing selected
 #define NUL_INDEX (-1)
 
+// input state, refreshed every frame by poll_events
 i32 mouse_x = 0;
 i32 mouse_y = 0;
 bool mouse_left = false;
@@ -27,13 +29,15 @@ bool mouse_over_menu = false;
 
 bool exit_window = false;
 
+// selection: square, its piece and color, dragged piece and legal destinations
 i32 selected_index = NUL_INDEX;
-i32 last_turn[2] = { NUL_INDEX, NUL_INDEX };
+i32 last_turn[2] = { NUL_INDEX, NUL_INDEX }; // from and to of the last move, highlighted
 piece_t selected_piece = EMPTY_PIECE;
 piece_t dragged_piece = EMPTY_PIECE;
 bool selected_black = false;
 u64 selected_turns = 0;
 
+// promotion picker: four squares in a column from the promotion square
 bool in_promotion = false;
 i32 promoted_to = NUL_INDEX;
 i32 promotion_indexes[4] = { NUL_INDEX, NUL_INDEX, NUL_INDEX, NUL_INDEX };
@@ -41,6 +45,7 @@ piece_t promotion_pieces[4] = { QUEEN, KNIGHT, ROOK, BISHOP };
 
 bool help_menu_open = false;
 
+// arrows drawn with the right mouse button
 typedef struct {
     i32 from, to;
 } arrow_t;
@@ -50,6 +55,7 @@ i32 selected_arrow = NUL_INDEX;
 arrow_t dragged_arrow = { 0, 0 };
 bool doing_arrow = false;
 
+// engine output for the menu, evaluation_bar is in centipawns from white's view
 i32 evaluation_bar = 0;
 i32 engine_active = ENGINE_DEFAULT_ACTIVATE;
 move_t best_move = 0;
@@ -66,6 +72,7 @@ bool search_started = false;
 Rectangle played_turns_panel_view = { 0 };
 Vector2 played_turns_panel_scroll = { 0 };
 
+// game history, halfmoves_at is the shown halfmove and can be behind halfmoves_count after stepping back
 #define HALFMOVES_MAX 20000
 i32 halfmoves_count = 0;
 char halfmoves_pgn[HALFMOVES_MAX][10] = { 0 };
@@ -100,6 +107,7 @@ typedef enum {
 Sound sounds[SOUND_COUNT];
 
 
+// layout in pixels, board on the left, menu (eval bar, move list, controls) on the right
 #define SCREEN_BOARD_SIZE 800
 #define SCREEN_MENU_WIDTH 400
 
@@ -114,6 +122,7 @@ Sound sounds[SOUND_COUNT];
 #define SQUARE_SIDE      100
 #define HALF_SQUARE_SIDE 50
 
+// board and ui colors
 #define COLOR_BRIGHT   (Color){0xFF, 0xCF, 0x9F, 0xFF}
 #define COLOR_DARK     (Color){0xD2, 0x8C, 0x45, 0xFF}
 
@@ -157,6 +166,7 @@ Texture2D load_texture(char* file_path){
     return texture;
 }
 
+// resource paths are relative to the working directory
 void load_assets(){
     piece_textures[CWHITE][PAWN]   = load_texture("resources/white-pawn.png");
     piece_textures[CBLACK][PAWN]   = load_texture("resources/black-pawn.png");
@@ -181,10 +191,12 @@ void load_assets(){
     sounds[SOUND_GAME_END]   = LoadSound("resources/game-end.mp3");
 }
 
+// top left pixel of a square, rank 1 is at the bottom
 void index_to_position(i32 index, i32* x, i32* y){
     *x = (index & 7) * SQUARE_SIDE;
     *y = SCREEN_HEIGHT - SQUARE_SIDE - ((index >> 3) * SQUARE_SIDE);
 }
+// square under a pixel
 i32 position_to_index(i32 x, i32 y){
     i32 index = x / SQUARE_SIDE + (((SCREEN_HEIGHT - y) / SQUARE_SIDE) << 3);
     return index;
@@ -195,6 +207,7 @@ void deselect_piece(){
     selected_piece = EMPTY_PIECE;
     dragged_piece = EMPTY_PIECE;
 }
+// selects a square and calculates the legal destinations of its piece
 void select_piece(position_t* pos, i32 index){
     selected_index = index;
     selected_piece = piece_at_all(pos, selected_index, &selected_black);
@@ -228,6 +241,7 @@ void deselect_for_turn_highlight(){
 void write_pgn(position_t* pos, move_t move){
     write_move_pgn(halfmoves_pgn[halfmoves_at], pos, move);
 }
+// records the move, a different move after stepping back replaces the rest of the history
 void save_halfmove(position_t* pos, move_t move){
     write_pgn(pos, move);
     if(halfmoves_at < halfmoves_count){
@@ -276,6 +290,7 @@ void load_start_position(position_t* pos){
     setup_position(pos);
 }
 
+// starts a background search
 void ui_start_search(position_t* pos){
     i32 depth = 50;
     i32 seconds = 30;
@@ -287,6 +302,7 @@ void ui_stop_search(){
     stop_search();
 }
 
+// refreshes highlights, detects game end, otherwise restarts the search
 void after_move(position_t* pos){
     if(halfmoves_at > 0) select_for_turn_highlight(halfmoves[halfmoves_at - 1]);
     else deselect_for_turn_highlight();
@@ -310,6 +326,7 @@ void after_move(position_t* pos){
     }
 }
 
+// plays the engine move if it is still valid
 bool load_best_move(position_t* pos){
     if(best_move != 0 && engine_active && game_state == GAME && can_play_move(pos, best_move)){
         ui_do_move(pos, best_move);
@@ -319,6 +336,7 @@ bool load_best_move(position_t* pos){
     }
     return false;
 }
+// replays history from the start position up to a halfmove
 void load_at_halfmove(position_t* pos, i32 halfmove){
     if(halfmoves_at < halfmoves_count || halfmove < halfmoves_count){
         load_start_position(pos);
@@ -357,6 +375,7 @@ void load_first_halfmove(position_t* pos){
 void load_last_halfmove(position_t* pos){
     load_at_halfmove(pos, halfmoves_count);
 }
+// same navigation, also plays the sound of the move shown
 void load_next_halfmove_sound(position_t* pos){
     bool not_last = halfmoves_at < halfmoves_count;
     load_next_halfmove(pos);
@@ -423,6 +442,7 @@ void draw_pieces_mask(u64 mask, bool black, piece_t piece){
         draw_piece_by_index(index, black, piece);
     }
 }
+// dot on a legal destination
 void draw_attack(i32 x, i32 y){
     DrawCircleGradient(x, y, 15, SELECTED_MID, SELECTED_COLOR);
 }
@@ -434,6 +454,7 @@ void draw_attacks(u64 mask){
         draw_attack(x + HALF_SQUARE_SIDE, y + HALF_SQUARE_SIDE);
     }
 }
+// arrow between squares, a ring when from == to
 void draw_arrow(i32 from, i32 to){
     i32 xf, yf, xt, yt;
     index_to_position(from, &xf, &yf);
@@ -504,6 +525,7 @@ void draw_board_to_texture(){ //draw it to texture then render that texture, bec
     BeginTextureMode(board_texture);
     Color color;
     for(i32 i = 0; i < 64; i++){
+        // squares alternate by file and rank parity
         color = ((i + !(i & 8)) & 1) ? COLOR_DARK : COLOR_BRIGHT;
         draw_square_by_index(i, color);
     }
@@ -519,6 +541,7 @@ void draw_board_to_texture(){ //draw it to texture then render that texture, bec
     }
     EndTextureMode();
 }
+// render textures are upside down, so it is drawn flipped
 void draw_board() {
     DrawTextureRec(board_texture.texture, (Rectangle){ 0, 0, (f32)board_texture.texture.width, (f32)-board_texture.texture.height }, (Vector2){ 0, 0 }, WHITE);
 }
@@ -543,6 +566,7 @@ void draw_end_screen(position_t* pos){
 }
 
 
+// raygui styles
 void init_menu(){
     GuiSetStyle(BUTTON, BASE_COLOR_DISABLED,   0xa8a8a8ff);
     GuiSetStyle(BUTTON, BORDER_COLOR_DISABLED, 0x8a8a8aff);
@@ -581,6 +605,7 @@ void init_menu(){
     GuiSetStyle(SLIDER, TEXT_COLOR_PRESSED,    0x505050ff);
 }
 
+// icon button, greyed out and not clickable when inactive
 i32 GuiIconButtonActivatable(Rectangle bounds, i32 icon, bool active){
     i32 old_state = GuiGetState();
     if(!active) GuiSetState(STATE_DISABLED);
@@ -589,6 +614,7 @@ i32 GuiIconButtonActivatable(Rectangle bounds, i32 icon, bool active){
     return ret;
 }
 
+// raygui icon for a code piece letter
 i32 pgn_to_icon_id(char pgn){
     switch(pgn){
     case 'N': return ICON_KNIGHT;
@@ -601,6 +627,7 @@ i32 pgn_to_icon_id(char pgn){
     }
 }
 
+// prefixes the move text with its piece icon and drops the piece letter (pawn and castling keep the full text)
 void move_rewrite_with_icon_code(char* buf, char* text){
     if(buf == NULL || text == NULL) return;
 
@@ -619,6 +646,7 @@ void draw_move_with_icon(char* move_text, i32 x, i32 y, i32 font_size, Color col
     }
 }
 
+// invisible button that only tints on hover and press, styles are restored after
 i32 gui_hover_button(Rectangle bounds, const char *text){
     int old_button_color         = GuiGetStyle(BUTTON, BASE_COLOR_NORMAL);
     int old_button_focused_color = GuiGetStyle(BUTTON, BASE_COLOR_FOCUSED);
@@ -643,14 +671,17 @@ i32 gui_hover_button(Rectangle bounds, const char *text){
     return res;
 }
 
+// easing towards target
 f32 ease_value(f32 val, f32 target, f32 dt, f32 speed){
     f32 t = 1.f - expf(-speed * dt);
     return val + (target - val) * t;
 }
 // https://lichess.org/page/accuracy
+// white's share of the bar (0..1) from centipawns
 f32 calculate_eval_white_percent(i32 eval){
     return 0.5f + 0.5f * (2.f / (1.f + exp(-0.00368208f * eval)) - 1.f);
 }
+// eval bar, score text, depth, best move and its clickable line
 void draw_eval_bar(position_t* pos){
 
     // eval bar
@@ -754,6 +785,7 @@ void draw_eval_bar(position_t* pos){
 
     GuiSetStyle(DEFAULT, TEXT_SIZE, old_font_size);
 }
+// eval bar and engine on/off toggle
 void draw_eval(position_t* pos){
     if(engine_active){
         draw_eval_bar(pos);
@@ -765,6 +797,7 @@ void draw_eval(position_t* pos){
         else              ui_stop_search();
     }
 }
+// move list row: turn number and two halfmove buttons that jump to that position, button style is restored after
 void draw_played_turn_entry(position_t* pos, i32 x, i32 y, i32 width, i32 height, i32 halfmove, bool show_pieces_as_icons){
     char* halfmove1 = halfmoves_pgn[halfmove];
     char* halfmove2 = halfmove+1 >= halfmoves_count ? NULL : halfmoves_pgn[halfmove+1];
@@ -847,6 +880,7 @@ void draw_played_turn_entry(position_t* pos, i32 x, i32 y, i32 width, i32 height
     GuiSetStyle(DEFAULT, TEXT_SIZE, old_font_size);
 }
 
+// scrollable move list
 void draw_played_turns(position_t* pos){
     i32 panel_width = 280;
     i32 panel_height = 540;
@@ -901,6 +935,7 @@ void draw_played_turns(position_t* pos){
     if(lock_gui) GuiUnlock();
 }
 
+// first, previous, next and last halfmove buttons
 void draw_controls(position_t* pos){
     i32 buttons_scale = 2;
     i32 buttons_size = 48;
@@ -932,6 +967,7 @@ void draw_help_tooltip(){
     DrawText(tooltip_text, x_pos, y_pos, font_size, EVAL_BLACK);
 }
 
+// returns the old value and adds inc, for stacking lines of text
 i32 post_increase(i32* val, i32 inc){
     i32 res = *val;
     *val += inc;
@@ -1010,10 +1046,12 @@ void clean_draw(){
     CloseWindow();
 }
 
+// destination is legal for the selected piece and it is that side's turn
 bool can_move(position_t* pos, i32 new_index){
     return get_bit(selected_turns, new_index) && selected_black == pos->blacks_turn;
 }
 
+// opens the promotion picker when a pawn reaches the last rank
 bool check_enter_promotion(position_t* pos, i32 new_index){
     if(selected_piece == PAWN && ((pos->blacks_turn && new_index <= 7) || (!pos->blacks_turn && new_index >= 56))){
         in_promotion = true;
@@ -1030,6 +1068,7 @@ void start_arrow(i32 index){
     selected_arrow = index;
     doing_arrow = true;
 }
+// drawing an existing arrow again removes it
 void end_arrow(i32 index){
     // find if arrow exists
     for(i32 i = 0; i < arrows_count; i++){
@@ -1086,6 +1125,7 @@ bool move_is_castling(piece_t piece, i32 from, i32 to){
     return diff == 3 || diff == 2;
 }
 
+// builds a move_t from the selected piece and destination, arg is the promotion piece
 void play_move(position_t* pos, i32 new_index, i32 arg){
     bool capture = index_occupied(pos->all_pieces, new_index);
     bool enpassant = move_is_enpassant(pos->all_pieces, selected_piece, selected_index, new_index);
@@ -1134,6 +1174,7 @@ void play_move(position_t* pos, i32 new_index, i32 arg){
     play_move_sound(pos, move);
 }
 
+// the current pieces become the start of the game history
 void setup_game(position_t* pos, bool can_start_engine = true){
     game_state = GAME;
     arrows_count = 0;
@@ -1164,6 +1205,7 @@ void restart_game(position_t* pos, bool can_start_engine = true){
     setup_game(pos, can_start_engine);
 }
 
+// input, hotkeys, engine results, mouse selection and drag and drop
 void poll_events(position_t* pos){
     mouse_x = GetMouseX();
     mouse_y = GetMouseY();
@@ -1252,6 +1294,7 @@ void poll_events(position_t* pos){
     //     //     load_best_move(pos);
     //     // }
     // }
+    // take the latest engine result, rebuild the pv text with the char range of each move for the clickable line
     if(search_started){
         search_result_t res = poll_current_result();
         // print_search_result(pos, res);
@@ -1326,6 +1369,7 @@ void poll_events(position_t* pos){
 
     i32 new_index = hover_index;
 
+    // right button draws arrows
     if(IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)){
         if(mouse_over_board){
             //if(selected_index == NUL_INDEX){
@@ -1348,6 +1392,7 @@ void poll_events(position_t* pos){
         doing_arrow = false;
     }
 
+    // left button selects, moves or picks a promotion piece
     if(IsMouseButtonPressed(MOUSE_BUTTON_LEFT)){
         if(mouse_over_board){
             clear_arrows();
@@ -1370,6 +1415,7 @@ void poll_events(position_t* pos){
             }
         }
     }
+    // dropping a dragged piece on a legal square plays the move
     if(IsMouseButtonReleased(MOUSE_BUTTON_LEFT)){
         if(mouse_over_board && is_piece_dragging() && new_index != selected_index && can_move(pos, new_index)){
             if(!check_enter_promotion(pos, new_index)){
@@ -1380,6 +1426,7 @@ void poll_events(position_t* pos){
     }
 }
 
+// later calls draw over earlier ones
 void draw_all(position_t* pos){
     BeginDrawing();
 
@@ -1403,6 +1450,7 @@ void draw_all(position_t* pos){
     EndDrawing();
 }
 
+// ui main loop
 void chess_ui_run(){
     position_t position = { 0 };
 

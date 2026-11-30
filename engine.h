@@ -12,23 +12,28 @@
 #include <time.h>
 
 
+// scores in centipawns, mate is MATE_VALUE - ply so shorter mates score higher
 #define INF_VALUE           2000000
 #define MATE_VALUE          1000000
 #define MAX_PLY             256
 #define MATE_BOUND_VALUE    (MATE_VALUE - MAX_PLY)
 #define PROBABLY_MATE_VALUE (MATE_BOUND_VALUE - MAX_PLY)
 
+// move ordering scores: tt move, then captures (score_move), killers, history
 #define TT_MOVE_VALUE     MATE_VALUE
 #define KILLER_1_VALUE    9500
 #define KILLER_2_VALUE    9000
 #define MAX_HISTORY_VALUE 8000 // below killer values
 
+// quiescence delta pruning margin
 #define PRUNING_DELTA     200
 
 
+// pv moves kept in search_result_t
 #define RESULT_PV_MAX_LENGTH 8
 static_assert(RESULT_PV_MAX_LENGTH > 0);
 
+// time and stop flag are checked every 4096 nodes
 #define COMMUNICATION_CHECK_MASK 4095
 
 
@@ -40,6 +45,7 @@ static_assert(RESULT_PV_MAX_LENGTH > 0);
 i32 piece_values_mg[PIECE_MAX] = { 0, 82, 337, 365, 477, 1025,  12000};
 i32 piece_values_eg[PIECE_MAX] = { 0, 94, 281, 297, 512,  936,  12000};
 
+// piece square bonuses from the owner's view
 i32 pawn_increase_mg[64] = {
       0,   0,   0,   0,   0,   0,  0,   0,
      98, 134,  61,  95,  68, 126, 34, -11,
@@ -166,6 +172,7 @@ i32 king_increase_eg[64] = {
     -53, -34, -21, -11, -28, -14, -24, -43
 };
 
+// material + piece square value by color and square
 i32 piece_values_table_mg[CCOLOR_COUNT][PIECE_MAX][64];
 i32 piece_values_table_eg[CCOLOR_COUNT][PIECE_MAX][64];
 
@@ -175,12 +182,15 @@ i32* pesto_tables_mg[PIECE_MAX] = {
 i32* pesto_tables_eg[PIECE_MAX] = {
     0, pawn_increase_eg, knight_increase_eg, bishop_increase_eg, rook_increase_eg, queen_increase_eg, king_increase_eg
 };
+// phase weight per piece type
 i32 gamephase_increase[PIECE_MAX] = { 0, 0, 1, 1, 2, 4, 0 };
+// to index tables
 #define whites_index(index) ((index) ^ 56)
 
 // https://web.archive.org/web/20180714011607/https://www.stmintz.com/ccc/index.php?id=341763
 // & this mask with enemy pawns mask to check if any prevent passing pawn
 u64 passed_pawn_masks[CCOLOR_COUNT][64] = { 0 };
+// passed pawn endgame bonus
 i32 passed_pawn_increase_table[64] = {
       0,   0,   0,   0,   0,   0,   0,   0,
       0,   0,   0,   0,   0,   0,   0,   0,
@@ -193,13 +203,14 @@ i32 passed_pawn_increase_table[64] = {
 };
 i32 passed_pawn_increase[CCOLOR_COUNT][64];
 
+// move ordering bonus for a promotion piece, underpromotions are penalized
 i32 promote_increase[PIECE_MAX] = { 0, 0, -2500, -5000, -1500, 20000, 0 };
 
 // https://web.archive.org/web/20071031100051/http://www.brucemo.com/compchess/programming/hashing.htm
 typedef enum {
-    TT_EXACT = 0,
-    TT_LOWER = 1,
-    TT_UPPER = 2
+    TT_EXACT = 0, // exact score
+    TT_LOWER = 1, // lower bound (beta cutoff)
+    TT_UPPER = 2  // upper bound (alpha)
 } tt_flag_e;
 typedef struct {
     u64 hash;
@@ -209,6 +220,7 @@ typedef struct {
     u8 flag;
 } transposition_t;
 
+
 #define TRANSPOSITION_TABLE_SIZE 0x800000
 static_assert(bit_count(TRANSPOSITION_TABLE_SIZE) == 1, "Bit count of not 1 breaks entry index calculation code");
 
@@ -216,6 +228,7 @@ transposition_t transposition_table[TRANSPOSITION_TABLE_SIZE];
 
 typedef std::chrono::milliseconds::rep time_ms_t;
 
+// search statistics, reset for every search
 typedef struct {
     u64 nodes;                         // checked nodes count
     u64 max_nodes;
@@ -227,11 +240,12 @@ typedef struct {
     i32 history[CCOLOR_COUNT][64][64]; // https://chessprogramming.org/History_Heuristic
     move_t pv[MAX_PLY][MAX_PLY];       // https://chessprogramming.org/Triangular_PV-Table two dim array to avoid index calculations
     i32 pv_length[MAX_PLY];            // avoids null move check
-    bool can_stop;
-    bool stop;
+    bool can_stop;                     // false at depth 1 so there is always a move
+    bool stop;                         // when a limit is hit or stop is requested
 } search_state_t;
 search_state_t search_state;
 
+// searches started, for logging
 i32 positions_searched = 0;
 
 typedef struct {
@@ -240,6 +254,7 @@ typedef struct {
     i32 max_depth;   // 0 to off this limit
 } search_limits_t;
 
+// best move, score and pv of an iteration, published to the ui thread
 typedef struct {
     u64 nodes;
     move_t move; // 0 if no legal moves
@@ -251,11 +266,13 @@ typedef struct {
 } search_result_t;
 rigtorp::Seqlock<search_result_t> public_res; // we have one writer and one reader, with seqlock writer never blocks
 
+// search runs on its own thread, the ui polls public_res and the flags
 std::thread search_thread;
 std::atomic<bool> search_running{false};
 std::atomic<bool> search_stop_requested{false};
 
 
+// writes the line as numbered pgn moves, returns chars written
 i32 write_move_line(char* buf, position_t* pos, move_t* line, i32 line_length){
     i32 written = 0;
     position_t pos_tmp = *pos;
@@ -272,6 +289,7 @@ i32 write_move_line(char* buf, position_t* pos, move_t* line, i32 line_length){
     }
     return written;
 }
+// logs a finished search to stdout
 void print_search_result(position_t* pos, search_result_t res){
     printf("%3d search result:\n", positions_searched);
     time_ms_t time_ms = res.time_ms <= 0 ? 1 : res.time_ms;
@@ -293,6 +311,7 @@ static force_inline time_ms_t time_now_ms(){
 static force_inline i32 search_time_elapsed_ms(){
     return time_now_ms() - search_state.start_ms;
 }
+// raises stop on node or time limit or when requested
 static force_inline void check_stop(){
     if(!search_state.can_stop) return;
     if((search_state.max_nodes && search_state.nodes >= search_state.max_nodes) || (search_state.max_time_ms && search_time_elapsed_ms() >= search_state.max_time_ms) || search_stop_requested.load()){
@@ -314,6 +333,7 @@ search_result_t poll_current_result(){
     return public_res.load();
 }
 
+// history gravity update
 static inline void update_history(move_t move, i32 bonus){
     i32* entry = &search_state.history[move_get_color(move)][move_get_from(move)][move_get_to(move)];
     bonus = clamp(bonus, -MAX_HISTORY_VALUE, MAX_HISTORY_VALUE);
@@ -324,6 +344,7 @@ static force_inline void clear_tt(){
     zero_array(transposition_table);
 }
 
+// mate scores are stored relative to the node
 static force_inline i32 score_to_tt(i32 score, i32 ply){
     if(score >=  MATE_BOUND_VALUE) return score + ply;
     if(score <= -MATE_BOUND_VALUE) return score - ply;
@@ -335,6 +356,7 @@ static force_inline i32 score_from_tt(i32 score, i32 ply){
     return score;
 }
 
+// entry for this hash or NULL
 static force_inline transposition_t* read_tt(u64 hash){
     transposition_t* entry = &transposition_table[hash & (TRANSPOSITION_TABLE_SIZE - 1)];
 
@@ -343,6 +365,7 @@ static force_inline transposition_t* read_tt(u64 hash){
     }
     return NULL;
 }
+
 static force_inline void write_tt(u64 hash, move_t move, i32 score, i32 depth, u8 flag, i32 ply){
     transposition_t* entry = &transposition_table[hash & (TRANSPOSITION_TABLE_SIZE - 1)];
 
@@ -354,6 +377,7 @@ static force_inline void write_tt(u64 hash, move_t move, i32 score, i32 depth, u
 }
 
 
+// builds the combined piece tables and passed pawn masks
 void init_piece_tables(){
     for (piece_t p = PIECE_FROM; p < PIECE_MAX; p++) {
         for (i32 i = 0; i < 64; i++) {
@@ -382,6 +406,7 @@ void init_piece_tables(){
                 blacks_mask &= ~mask;
             }
         }
+        // only ranks ahead of the pawn matter
         for(i32 rank_it = 0; rank_it <= 7; rank_it++){
             u64 mask = rank_to_mask[rank_it];
             if(rank_it <= rank){
@@ -442,6 +467,7 @@ static inline i32 evaluate_relative(position_t* pos) {
         }
     }
 
+    // blend middlegame and endgame scores by remaining material
     i32 mg_score = mg[black] - mg[!black];
     i32 eg_score = eg[black] - eg[!black];
     i32 mg_phase = phase;
@@ -483,6 +509,7 @@ static force_inline i32 score_search_move(move_t move, move_t tt_move, i32 ply){
     return search_state.history[move_get_color(move)][move_get_from(move)][move_get_to(move)]; // https://www.chessprogramming.org/History_Heuristic
 }
 // https://chessprogramming.org/Beta-Cutoff
+// remember as killer, reward in history, penalize quiets
 static force_inline void quiet_cutoff(move_t move, i32 ply, i32 depth, move_t* tried, i32 count){
     if(search_state.killers[ply][0] != move){
         search_state.killers[ply][1] = search_state.killers[ply][0];
@@ -508,6 +535,7 @@ static force_inline move_t pick_move(move_t* moves, i32* scores, i32 i, i32 coun
 }
 
 // https://www.chessprogramming.org/Quiescence_Search
+// searches captures (all evasions when in check) until the position is quiet
 static i32 quiescence(position_t* pos, i32 alpha, i32 beta, i32 ply){
     search_state.pv_length[ply] = 0;
     if((++search_state.nodes & COMMUNICATION_CHECK_MASK) == 0) communicate();
@@ -530,6 +558,7 @@ static i32 quiescence(position_t* pos, i32 alpha, i32 beta, i32 ply){
     for(i32 i = 0; i < moves_count; i++)
         scores[i] = score_move(moves[i]);
 
+    // moves are undone by restoring this copy
     position_t start_pos = *pos;
     for(i32 i = 0; i < moves_count; i++){
         move_t move = pick_move(moves, scores, i, moves_count);
@@ -554,9 +583,10 @@ static i32 quiescence(position_t* pos, i32 alpha, i32 beta, i32 ply){
 }
 
 // https://www.chessprogramming.org/Fail-Soft
+// negamax alpha beta with pvs, tt, null move, lmr and check extensions, score is for the side to move
 static i32 search_node(position_t* pos, i32 alpha, i32 beta, i32 depth, i32 ply, bool allow_null){
     search_state.pv_length[ply] = 0;
-    if(has_repeated(pos, search_state.history_from)) return 0;
+    if(has_repeated(pos, search_state.history_from)) return 0; // repetition is a draw
     if(ply > MAX_PLY) return evaluate_relative(pos);
 
     bool checked = in_check(pos);
@@ -604,6 +634,7 @@ static i32 search_node(position_t* pos, i32 alpha, i32 beta, i32 depth, i32 ply,
     for(i32 i = 0; i < moves_count; i++)
         scores[i] = score_search_move(moves[i], tt_move, ply);
 
+    // quiet moves tried so far
     move_t quiets[64];
     i32 quiets_count = 0;
     i32 old_alpha = alpha;
@@ -627,6 +658,7 @@ static i32 search_node(position_t* pos, i32 alpha, i32 beta, i32 depth, i32 ply,
                 reduction = (i32)(0.99 + log((double)depth) * log((double)i) / 3.14);
             }
             score = -search_node(pos, -alpha - 1, -alpha, depth - 1 - reduction, ply + 1, true);
+            // a reduced or null window move that beats alpha is searched again at full depth, then full window
             if(score > alpha && reduction > 0) score = -search_node(pos, -alpha - 1, -alpha, depth - 1, ply + 1, true);
             if(score > alpha && score < beta)  score = -search_node(pos, -beta, -alpha, depth - 1, ply + 1, true);
         }
@@ -642,6 +674,7 @@ static i32 search_node(position_t* pos, i32 alpha, i32 beta, i32 depth, i32 ply,
             best_move = move;
             if(score > alpha){
                 alpha = score;
+                // triangular pv
                 if(pv){
                     search_state.pv[ply][0] = move;
                     memcpy(&search_state.pv[ply][1], search_state.pv[ply + 1], search_state.pv_length[ply + 1] * sizeof(move_t));
@@ -656,12 +689,14 @@ static i32 search_node(position_t* pos, i32 alpha, i32 beta, i32 depth, i32 ply,
         }
     }
 
+    // upper bound entries carry no move, nothing improved alpha
     tt_flag_e flag = best >= beta ? TT_LOWER : (best > old_alpha ? TT_EXACT : TT_UPPER);
     write_tt(pos->hash, flag == TT_UPPER ? 0 : best_move, alpha, depth, flag, ply);
 
     return best;
 }
 
+// iterative deepening over the root moves, result is the last completed iteration (or a partial one)
 static search_result_t _search_position(position_t* pos, search_limits_t limits){
     positions_searched++;
 
@@ -683,6 +718,7 @@ static search_result_t _search_position(position_t* pos, search_limits_t limits)
 
     move_t moves[MAX_MOVES];
     i32 moves_count = get_moves(pos, moves, true);
+    // no legal moves
     if(moves_count == 0)
         return res;
 
@@ -773,12 +809,14 @@ search_result_t search_position(position_t* pos, search_limits_t limits){
     return res;
 }
 
+// asks the search thread to stop and waits
 void stop_search(){
     if(search_thread.joinable()){
         search_stop_requested.store(true);
         search_thread.join();
     }
 }
+// stops a running search and starts a new one on its own thread
 void start_search(position_t* pos, search_limits_t limits){
     stop_search();
     search_running.store(true);
@@ -820,6 +858,7 @@ u64 perft(position_t* pos, i32 depth){
     return nodes;
 }
 // https://en.wikipedia.org/wiki/Shannon_number
+// known perft counts by depth
 u64 possible_moves[] = { 0, 20, 400, 8902, 197281, 4865609, 119060324, 3195901860, 84998978956, 2439530234167, 69352859712417 };
 bool perft_at_depth(i32 depth){
     assert(depth <= 10);

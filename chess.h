@@ -18,6 +18,7 @@
     A  B  C  D  E  F  G  H
 */
 
+// piece types, also indices into position_t.pieces
 typedef enum {
     EMPTY_PIECE = 0, // for some times where you need to store additional piece data
     PAWN = 1,
@@ -30,6 +31,7 @@ typedef enum {
 } piece_e;
 typedef i32 piece_t;
 
+// first real piece type, for loops
 #define PIECE_FROM PAWN
 
 // #define PAWN   0
@@ -39,6 +41,7 @@ typedef i32 piece_t;
 // #define QUEEN  4
 // #define KING   5
 
+// pawn attacks depend on color, so pawn tables use slot 0 for white and PAWN (1) for black
 #define WHITE_PAWN_POS 0
 #define BLACK_PAWN_POS 1
 static_assert((i32)BLACK_PAWN_POS == (i32)PAWN && (i32)WHITE_PAWN_POS == (i32)EMPTY_PIECE);
@@ -50,6 +53,7 @@ typedef enum{
 } color_e;
 static_assert(CCOLOR_COUNT == 2, "Color count must be 2");
 
+// rank, file and square masks, square index = rank * 8 + file
 #define RANK_1 0x00000000000000FFULL
 #define RANK_2 0x000000000000FF00ULL
 #define RANK_3 0x0000000000FF0000ULL
@@ -59,6 +63,7 @@ static_assert(CCOLOR_COUNT == 2, "Color count must be 2");
 #define RANK_7 0x00FF000000000000ULL
 #define RANK_8 0xFF00000000000000ULL
 
+// both back ranks, where pawns promote
 #define RANK_18 0xFF000000000000FFULL
 
 #define FILE_A 0x0101010101010101ULL
@@ -70,10 +75,12 @@ static_assert(CCOLOR_COUNT == 2, "Color count must be 2");
 #define FILE_G 0x4040404040404040ULL
 #define FILE_H 0x8080808080808080ULL
 
+// masks used to stop shifts from wrapping around the board
 #define FILE_AB 0x0303030303030303ULL
 #define FILE_GH 0xC0C0C0C0C0C0C0C0ULL
 #define FILE_AH 0x8181818181818181ULL
 
+// single square masks
 #define A1 0x0000000000000001ULL
 #define A2 0x0000000000000100ULL
 #define A3 0x0000000000010000ULL
@@ -141,6 +148,7 @@ static_assert(CCOLOR_COUNT == 2, "Color count must be 2");
 
 #define EDGES  0xFF818181818181FFULL
 
+// rank and file masks by index
 u64 rank_to_mask[8] = { RANK_1, RANK_2, RANK_3, RANK_4, RANK_5, RANK_6, RANK_7, RANK_8 };
 u64 file_to_mask[8] = { FILE_A, FILE_B, FILE_C, FILE_D, FILE_E, FILE_F, FILE_G, FILE_H };
 
@@ -148,6 +156,7 @@ u64 file_to_mask[8] = { FILE_A, FILE_B, FILE_C, FILE_D, FILE_E, FILE_F, FILE_G, 
 #define MAX_MOVES    256
 
 
+// bit helpers, value is modified in place
 #define put_bits(value, mask)      ((value) |=  (mask))
 #define and_bits(value, mask)      ((value) &=  (mask))
 #define toggle_bits(value, mask)   ((value) ^=  (mask))
@@ -159,12 +168,15 @@ u64 file_to_mask[8] = { FILE_A, FILE_B, FILE_C, FILE_D, FILE_E, FILE_F, FILE_G, 
 #define clear_bit(value, index)  clear_bits((value),  1ull << (index))
 #define get_bit(value, index)    get_bits((value),    1ull << (index))
 
+// two's complement negation, turns a 0/1 flag into a full mask
 #define expand_full(value) (~(value) + 1)
 
 
+// bit scans, val must be nonzero for lsb_zeros
 #define lsb_zeros(val)                           __builtin_ctzll(val)
 #define bit_count(val)                           __builtin_popcountll(val)
 
+// array helpers, the sizeof based ones need real arrays, not pointers
 #define zero_array(arr)                          memset(arr, 0, sizeof(arr))
 #define zero_array_count(arr, count)             memset(arr, 0, sizeof((arr)[0]) * (count))
 #define copy_array(dst, src)                     memcpy(dst, src, sizeof(src))
@@ -173,9 +185,11 @@ u64 file_to_mask[8] = { FILE_A, FILE_B, FILE_C, FILE_D, FILE_E, FILE_F, FILE_G, 
 
 #define memzero(dst, size)                       memset(dst, 0, size)
 
+// -1, 0 or 1
 #define sign(val) (((val) > 0) - ((val) < 0))
 
 
+// move kinds, PUSH is a single pawn push, MOVE any other non capturing move
 typedef enum {
     MOVE = 0, // need as 1 ?
     CAPTURE,
@@ -194,6 +208,7 @@ typedef enum {
 
 // total bits: 31  from: 6 bits  to: 6 bits  type: 3 bits  color: 1 bit  piece: 3 bits  spec1: 6 bits  spec2: 6 bits
 typedef u32 move_t;
+// bit offsets of move_t fields
 typedef enum {
     MOVE_FROM_POS  = 0,
     MOVE_TO_POS    = 6,
@@ -203,6 +218,7 @@ typedef enum {
     MOVE_SPEC1_POS = 19,
     MOVE_SPEC2_POS = 25,
 } move_bits_pos_e;
+// bit masks of move_t fields
 typedef enum {
     MOVE_FROM_BIT  = 0x3F,       // 0x3F << 0
     MOVE_TO_BIT    = 0xFC0,      // 0x3F << 6
@@ -231,36 +247,38 @@ typedef enum {
 
 
 typedef struct {
-    u64 pieces[PIECE_MAX];
-    u64 colors[CCOLOR_COUNT];
-    piece_t pieces_in_squares[64];
-    u64 all_pieces;
-    u64 pseudo_attacks[PIECE_MAX];
-    u64 all_pseudo_attacks;
+    u64 pieces[PIECE_MAX];                      // bitboards per piece typ
+    u64 colors[CCOLOR_COUNT];                   // bitboards
+    piece_t pieces_in_squares[64];              // piece type per square
+    u64 all_pieces;                             // colors[CWHITE] | colors[CBLACK]
+    u64 pseudo_attacks[PIECE_MAX];              // attacks of the side not to move
+    u64 all_pseudo_attacks;                     // union of pseudo_attacks
     bool lost_castling_rights[CCOLOR_COUNT][2];
-    u64 enpassantable;
-    u64 pinneds[CCOLOR_COUNT];
-    u64 pinned_masks[CCOLOR_COUNT];
+    u64 enpassantable;                          // en passant target square mask
+    u64 pinneds[CCOLOR_COUNT];                  // pinned pieces
+    u64 pinned_masks[CCOLOR_COUNT];             // rays from pinning sliders to the king
     u64 checkers;
-    u64 check_mask;
-    i32 turns_passed;
+    u64 check_mask;                             // non king destinations
+    i32 turns_passed;                           // halfmoves since the game start
     bool blacks_turn;
-    bool full_setup_pending; // pins and enemy attacks not calculated yet, see do_move_lazy and ensure_setup
-    i32 halfmove_clock;      // 50 move rule
-    i32 history_count;       // number of entries of position_history that belong to this position
-    u64 hash;                // hash of the current position, same as position_history[history_count]
+    bool full_setup_pending;                    // pins and enemy attacks not calculated yet, see do_move_lazy and ensure_setup
+    i32 halfmove_clock;                         // 50 move rule
+    i32 history_count;                          // number of entries of position_history that belong to this position
+    u64 hash;                                   // hash of the current position, same as position_history[history_count]
 } position_t;
 
 // Hashes of all positions of the current game or search
 #define MAX_HISTORY 20000
 thread_local u64 position_history[MAX_HISTORY];
 
+// zobrist keys, filled in init_zobrist
 u64 zobrist_pieces[CCOLOR_COUNT][PIECE_MAX][64];
 u64 zobrist_castling[16]; // indexed by castling_index
 u64 zobrist_enpassant[64];
 u64 zobrist_side;         // xored in on blacks turn
 
 
+// magic bitboard data, generated by gen_magics.c (tables.h)
 extern u64 bishop_magics[64];
 extern u64 rook_magics[64];
 extern u32 bishop_shifts[64];
@@ -268,12 +286,18 @@ extern u32 rook_shifts[64];
 extern u64 bishop_masks[64];
 extern u64 rook_masks[64];
 
+// lines[a][b]: whole edge to edge line through aligned squares a and b, else 0
 u64 lines[64][64] = { 0 };
+// rays[a][b]: squares from a up to but excluding b, else 0
 u64 rays[64][64] = { 0 };
+// attacks of a piece from a square on an empty board, pawns use WHITE_PAWN_POS / BLACK_PAWN_POS
 u64 pseudo_legal_attacks[PIECE_MAX][64] = { 0 };
+// squares a piece would attack the key square from on an empty board
 u64 pseudo_legal_attackers[PIECE_MAX][64] = { 0 };
+// union over piece types, pawns of the given color only
 u64 all_pseudo_legal_attackers[CCOLOR_COUNT][64] = { 0 };
 
+// attacks by square and magic hash, see fill_bishop_table
 u64 bishop_table[64][512];
 u64 rook_table[64][4096];
 
@@ -291,23 +315,26 @@ u64 castle_safe_masks[CCOLOR_COUNT][2] = { { 0x000000000000000CULL, 0x0000000000
 // squares the rook must stand on
 u64 castle_rook_from[CCOLOR_COUNT][2]  = { { A1, H1 }, { A8, H8 } };
 
+// king and rook start squares, touching one loses castling rights
 #define CASTLING_SQUARES (A1 | E1 | H1 | A8 | E8 | H8)
 
+// per en passant target square: the pushed pawn and its neighbours (possible capturers)
 u64 enpassant_affected_pawns[64] = { 0 };
+// rank the capturing color lands on, indexed by capturing color
 u64 enpassantable_squares[CCOLOR_COUNT] = { RANK_6, RANK_3 };
 
-// u64 pseudo_attacks[CCOLOR_COUNT][PIECE_MAX];
-// u64 all_pseudo_attacks[CCOLOR_COUNT];
 
-
+// index of the lowest set bit, which is cleared
 static inline i32 pop_lsb(u64* val){
     i32 i = lsb_zeros(*val);
     *val &= *val - 1;
     return i;
 }
+// iterate set bits with while(mask) index = extract_piece(&mask)
 static inline i32 extract_piece(u64* piece_mask){
     return pop_lsb(piece_mask);
 }
+// index of the lowest set bit
 static inline i32 mask_to_index(u64 piece_mask){
     return lsb_zeros(piece_mask);
 }
@@ -316,6 +343,7 @@ u64 next_subset(u64 subset, u64 set){
     return (subset - set) & set;
 }
 
+// debug: prints a bitboard as a board
 void print_mask(u64 val){
     u8* vals = (u8*)&val;
     for(i32 i = 0; i < 8; i++){
@@ -326,6 +354,7 @@ void print_mask(u64 val){
     }
 }
 
+// same with custom characters for set and unset bits
 void print_mask2(u64 val, char num, char space){
     u8* vals = (u8*)&val;
     for(i32 i = 0; i < 8; i++){
@@ -336,6 +365,7 @@ void print_mask2(u64 val, char num, char space){
     }
 }
 
+// debug: prints bitboards of every piece type of a color
 void print_pieces(position_t* pos, bool black) {
     u64* pieces = pos->pieces;
     u64 color_pieces = pos->colors[black];
@@ -349,6 +379,7 @@ void print_pieces(position_t* pos, bool black) {
 	}
 }
 
+// debug move printing
 char piece_codes[PIECE_MAX] = { '?', 'p', 'n', 'b', 'r', 'q', 'k' };
 void print_move_on_board(piece_t piece, i32 index){
     i32 x = index & 7;
@@ -370,6 +401,7 @@ void print_move(move_t move){
     print_move_on_board(piece, to);
 }
 
+// steps from a square to the board edge in a direction (+-1, +-7, +-8, +-9)
 i32 get_dist_to_edge(i32 index, i32 direction){
     i32 r = index >> 3;
     i32 f = index & 7;
@@ -393,6 +425,7 @@ i32 get_dist_to_edge(i32 index, i32 direction){
     }
     return 0;
 }
+// used to fill the tables
 u64 gen_slider_attack(i32 index, i32 directions[4], u64 mask){
     u64 attack = 0;
     u64 val;
@@ -412,6 +445,7 @@ u64 gen_slider_attack(i32 index, i32 directions[4], u64 mask){
     }
     return attack;
 }
+// stores attacks for every blocker subset at its magic hash
 void fill_bishop_table(){
     u64 mask, hash, shift, magic, sub, *table;
     for(i32 i = 0; i < 64; i++){
@@ -443,6 +477,7 @@ void fill_rook_table(){
     }
 }
 
+// step from one square towards another (+-1, +-7, +-8, +-9), 0 if not aligned
 i32 get_direction(i32 from, i32 to){
     if(from == to){
         return 0;
@@ -481,6 +516,7 @@ i32 get_direction(i32 from, i32 to){
     }
     return direction;
 }
+// squares from 'from' up to but excluding 'to'
 u64 gen_ray(i32 from, i32 to){ // non horizontal/vertical/diagonal will be 0
     i32 direction = get_direction(from, to);
     if(direction == 0){
@@ -502,6 +538,7 @@ void fill_rays_table(){
 }
 
 
+// magic bitboard lookups
 static inline u64 bishop_moves(u64 board, i32 index){
     u64 mask = board & bishop_masks[index];
     u64 hash = (mask * bishop_magics[index]) >> bishop_shifts[index];
@@ -534,6 +571,7 @@ static inline bool index_occupied(u64 board, i32 index){
     return get_bit(board, index);
 }
 
+// index of the first piece of that type and color
 static inline i32 find_piece(position_t* pos, bool black, piece_t piece){
     return mask_to_index(pos->pieces[piece] & pos->colors[black]);
 }
@@ -542,47 +580,23 @@ static inline bool check_index_piece(position_t* pos, piece_t piece, i32 index){
     return !!get_bit(pos->pieces[piece], index);
 }
 
-// #define piece_check(pcs, mask, piece)  (!!(pcs[(piece)] & (mask)))
-// #define piece_value_here(pcs, mask, piece)   (piece_check(pcs, mask, piece) * (piece))
-// static force_inline piece_t piece_at(position_t* pos, bool black, i32 index){
-//     u64 mask = get_bit(pos->colors[black], index);
-//     if(mask == 0){
-//         return EMPTY_PIECE;
-//     }
-//     u64* pieces = pos->pieces;
-//     i32 val = piece_value_here(pieces, mask, PAWN) + piece_value_here(pieces, mask, KNIGHT) + piece_value_here(pieces, mask, BISHOP)
-//             + piece_value_here(pieces, mask, ROOK) + piece_value_here(pieces, mask, QUEEN)  + piece_value_here(pieces, mask, KING);
-//     return val;
-// }
-// static force_inline piece_t piece_at(position_t* pos, u64 mask){
-//     u64* pieces = pos->pieces;
-//     i32 val = piece_value_here(pieces, mask, PAWN) + piece_value_here(pieces, mask, KNIGHT) + piece_value_here(pieces, mask, BISHOP)
-//             + piece_value_here(pieces, mask, ROOK) + piece_value_here(pieces, mask, QUEEN)  + piece_value_here(pieces, mask, KING);
-//     return val;
-// }
-// static force_inline piece_t piece_at_all(position_t* pos, i32 index, bool* black){
-//     piece_t piece = piece_at(pos, CWHITE, index);
-//     if(piece != EMPTY_PIECE){
-//         *black = CWHITE;
-//         return piece;
-//     }
-//     *black = CBLACK;
-//     return piece_at(pos, CBLACK, index);
-// }
-
+// piece type on a square, any color
 static force_inline piece_t piece_at(position_t* pos, i32 index){
     return pos->pieces_in_squares[index];
 }
+// piece type if it has the given color, else EMPTY_PIECE
 static force_inline piece_t piece_at(position_t* pos, bool black, i32 index){
     if(pos->colors[black] & (1ull << index))
         return pos->pieces_in_squares[index];
     return EMPTY_PIECE;
 }
+// piece type and color of a square
 static force_inline piece_t piece_at_all(position_t* pos, i32 index, bool* black){
     *black = !!(pos->colors[CBLACK] & (1ull << index)); // something is there
     return pos->pieces_in_squares[index];
 }
 
+// update bitboards and the square table, all_pieces is refreshed separately
 static force_inline void clear_piece(position_t* pos, bool black, piece_t piece, i32 index){
     clear_bit(pos->pieces[piece], index);
     clear_bit(pos->colors[black], index);
@@ -593,27 +607,8 @@ static force_inline void put_piece(position_t* pos, bool black, piece_t piece, i
     put_bit(pos->colors[black], index);
     pos->pieces_in_squares[index] = piece;
 }
-// static force_inline void switch_piece(position_t* pos, piece_t piece_from, piece_t piece_to, i32 index){
-//     clear_bit(pos->pieces[piece_from], index);
-//     put_bit(pos->pieces[piece_to], index);
-//     pos->pieces_in_squares[piece_to] = pos->pieces_in_squares[piece_from];
-//     pos->pieces_in_squares[piece_from] = EMPTY_PIECE;
-// }
-// static force_inline void move_piece(position_t* pos, bool black, piece_t piece, i32 from, i32 to){
-//     u64 from_mask = 1ull << from;
-//     u64 to_mask   = 1ull << to;
-//     clear_bits(pos->pieces[piece], from_mask);
-//     clear_bits(pos->colors[black], from_mask);
-//     clear_bits(pos->colors[!black], to_mask);
-//     for(piece_t p = PIECE_FROM; p < PIECE_MAX; p++){
-//         clear_bits(pos->pieces[p], to_mask);
-//     }
-//     put_bits(pos->pieces[piece], to_mask);
-//     put_bits(pos->colors[black], to_mask);
-//     pos->pieces_in_squares[to] = pos->pieces_in_squares[from];
-//     pos->pieces_in_squares[from] = EMPTY_PIECE;
-// }
 
+// pieces of a type attacking index, not filtered by color (black picks the pawn direction)
 u64 get_attackers(position_t* pos, bool black, i32 index, piece_t piece, u64 blocking){
     u64 pieces = pos->pieces[piece];
     if(piece == PAWN){
@@ -630,6 +625,7 @@ u64 get_attackers(position_t* pos, bool black, i32 index, piece_t piece, u64 blo
     }
     return pseudo_legal_attackers[piece][index] & pieces;
 }
+// same for all piece types
 u64 get_all_attackers(position_t* pos, bool black, i32 index, u64 blocking){
     if(blocking){
         u64* pieces = pos->pieces;
@@ -642,6 +638,7 @@ u64 get_all_attackers(position_t* pos, bool black, i32 index, u64 blocking){
     return all_pseudo_legal_attackers[black][index] & pos->all_pieces;
 }
 
+// squares behind our own pieces that a bishop on index would see if they were gone
 u64 bishop_xray(position_t* pos, bool black, i32 index){
     u64* colors = pos->colors;
     u64 all_pieces = pos->all_pieces;
@@ -658,6 +655,7 @@ u64 rook_xray(position_t* pos, bool black, i32 index){
     blockers &= mask;
     return mask ^ rook_moves(all_pieces ^ blockers, index);
 }
+// pinned pieces of a color and the rays through them to the pinning sliders
 void calculate_pinned(position_t* pos, bool black){
     u64* pieces = pos->pieces;
     u64 color_pieces = pos->colors[black];
@@ -683,10 +681,12 @@ void calculate_pinned(position_t* pos, bool black){
     pos->pinned_masks[black] = pin_rays;
 }
 
+// attack and move generators over whole piece masks, file masks stop shifts from wrapping
 static inline u64 pawns_attack(bool black, u64 piece_mask){
     return (((piece_mask << 7 & ~FILE_H) | (piece_mask << 9 & ~FILE_A)) &  (black - 1llu)    //white side attacks
          |  ((piece_mask >> 7 & ~FILE_A) | (piece_mask >> 9 & ~FILE_H)) & ~(black - 1llu));  //black side attacks
 }
+// single and double pushes to empty squares
 static inline u64 pawns_steps(u64 empties, bool black, u64 piece_mask){
     return ((((piece_mask << 8) | ((piece_mask & RANK_2) << 16) & (empties << 8)) &  (black - 1llu)              //white side steps
          |   ((piece_mask >> 8) | ((piece_mask & RANK_7) >> 16) & (empties >> 8)) & ~(black - 1llu)) & empties); //black side steps
@@ -695,6 +695,7 @@ static inline u64 knights_attack(u64 piece_mask){
     return (piece_mask << 6 & ~FILE_GH) | (piece_mask << 10 & ~FILE_AB) | (piece_mask << 15 & ~FILE_H) | (piece_mask << 17 & ~FILE_A)
          | (piece_mask >> 6 & ~FILE_AB) | (piece_mask >> 10 & ~FILE_GH) | (piece_mask >> 15 & ~FILE_A) | (piece_mask >> 17 & ~FILE_H);
 }
+// union of attacks of every piece in piece_mask
 static inline u64 bishops_attack(u64 board, u64 piece_mask){
     u64 mask = 0;
     while(piece_mask){
@@ -721,6 +722,7 @@ static inline u64 kings_attack(u64 piece_mask){
          | (piece_mask >> 1 & ~FILE_H) | (piece_mask >> 7 & ~FILE_A) | (piece_mask >> 8) | (piece_mask >> 9 & ~FILE_H);
 }
 
+// attacks of the pieces in piece_mask, ignoring pins and checks
 u64 get_pseudo_legal_attack(position_t* pos, bool black, u64 piece_mask, piece_t piece){
     u64* pieces = pos->pieces;
     u64* colors = pos->colors;
@@ -795,6 +797,7 @@ static force_inline i32 king_index(position_t* pos, bool black){
     return mask_to_index(pos->pieces[KING] & pos->colors[black]);
 }
 
+// pieces attacking index for the given occupancy
 static force_inline u64 attackers_to(position_t* pos, bool black, i32 index, u64 board){
     u64* pieces = pos->pieces;
     u64 other_pieces = pos->colors[!black];
@@ -808,6 +811,7 @@ static force_inline u64 attackers_to(position_t* pos, bool black, i32 index, u64
 inline bool in_check(position_t* pos){
     return pos->checkers != 0;
 }
+// the side not to move is calculated on demand
 inline bool in_check(position_t* pos, bool black){
     if(black == pos->blacks_turn){
         return pos->checkers != 0;
@@ -838,13 +842,14 @@ static force_inline u64 pin_line(position_t* pos, bool black, i32 from){
 }
 
 
-
+// packs the fields into a move_t
 static force_inline move_t create_move(bool black, i32 from, i32 to, move_type_e move_type, piece_t piece, i32 spec1, i32 spec2){
     return (move_t)(from  << MOVE_FROM_POS  | to    << MOVE_TO_POS    | move_type << MOVE_TYPE_POS
                   | black << MOVE_COLOR_POS | piece << MOVE_PIECE_POS
                   | spec1 << MOVE_SPEC1_POS | spec2 << MOVE_SPEC2_POS);
 }
 
+// king destination if castling is allowed
 static force_inline u64 get_castling_mask(position_t* pos, bool black, bool castle_type, u64 empties, u64 attacks){
     // castling is not possible
     if(pos->lost_castling_rights[black][castle_type])   return 0;
@@ -862,6 +867,7 @@ static force_inline u64 get_castling_mask(position_t* pos, bool black, bool cast
 }
 
 // targets excluding pawn push, castling and enpassant
+// legal also applies check and pin restrictions (king: enemy attacks)
 static force_inline u64 piece_targets(position_t* pos, bool black, i32 from, piece_t piece, bool legal){
     u64 color_pieces = pos->colors[black];
     u64 board = pos->all_pieces;
@@ -900,6 +906,7 @@ static force_inline u64 pawn_push_targets(position_t* pos, bool black, i32 from,
     return mask;
 }
 
+// en passant destination or 0, legal verifies the king is not exposed
 static force_inline u64 enpassant_target(position_t* pos, bool black, i32 from, bool legal){
     u64 enpassantable = pos->enpassantable;
     if(!enpassantable || !(pawns_attack(black, 1ull << from) & enpassantable & enpassantable_squares[black])) return 0;
@@ -913,6 +920,7 @@ static force_inline u64 enpassant_target(position_t* pos, bool black, i32 from, 
     return enpassantable;
 }
 
+// adds the four promotion moves, returns new move count
 static i32 add_promotions(move_t* moves, i32 count, bool black, i32 from, i32 to, i32 captured){
     moves[count++] = create_move(black, from, to, PROMOTION, PAWN, QUEEN,  captured);
     moves[count++] = create_move(black, from, to, PROMOTION, PAWN, KNIGHT, captured);
@@ -980,6 +988,7 @@ static force_inline i32 fill_piece_moves(position_t* pos, i32 from, piece_t piec
     return move_count;
 }
 
+// all moves of the side to move, returns move count
 static force_inline i32 fill_moves(position_t* pos, move_t* moves, bool legal, bool captures_only){
     if(legal) ensure_setup(pos);
     u64 color_pieces = pos->colors[pos->blacks_turn];
@@ -1020,6 +1029,7 @@ i32 get_captures(position_t* pos, move_t* moves){
 }
 
 
+// squares attacked or moved to by pieces in piece_mask, en passant included for pawns
 static inline u64 attack_mask(position_t* pos, bool black, u64 piece_mask, piece_t piece, bool legal){
     if(legal) ensure_setup(pos);
     u64 mask = 0;
@@ -1031,6 +1041,7 @@ static inline u64 attack_mask(position_t* pos, bool black, u64 piece_mask, piece
     }
     return mask;
 }
+// attack_mask plus pawn pushes and castling
 static inline u64 turns_mask(position_t* pos, bool black, u64 piece_mask, piece_t piece, bool legal){
     if(legal) ensure_setup(pos);
     u64 mask = attack_mask(pos, black, piece_mask, piece, legal);
@@ -1074,6 +1085,7 @@ bool is_checkmate(position_t* pos){
 }
 
 
+// derives everything from the pieces for the side to move
 void setup_next_turn(position_t* pos){
     pos->all_pieces = pos->colors[CWHITE] | pos->colors[CBLACK];
     fill_pseudo_legal_attacks(pos);                          // attacks of the side NOT to move
@@ -1083,6 +1095,7 @@ void setup_next_turn(position_t* pos){
 }
 
 
+// prng for zobrist keys
 static inline u64 splitmix64(u64* state){
     u64 v = (*state += 0x9E3779B97F4A7C15ULL);
     v = (v ^ (v >> 30)) * 0xBF58476D1CE4E5B9ULL;
@@ -1103,6 +1116,7 @@ void init_zobrist(){
     zobrist_side = splitmix64(&state);
 }
 
+// 4 bit index of lost castling rights, for hashing
 static inline i32 castling_index(position_t* pos){
     return  pos->lost_castling_rights[CWHITE][CASTLE_OOO]
          | (pos->lost_castling_rights[CWHITE][CASTLE_OO]  << 1)
@@ -1110,6 +1124,7 @@ static inline i32 castling_index(position_t* pos){
          | (pos->lost_castling_rights[CBLACK][CASTLE_OO]  << 3);
 }
 
+// moving from or capturing on a king or rook start square loses rights, updates hash
 static inline void update_castling_rights(position_t* pos, i32 from, i32 to){
     u64 mask = (1ull << from) | (1ull << to);
     if(!(mask & CASTLING_SQUARES)) return; // very likely
@@ -1212,12 +1227,13 @@ void do_move_lazy(position_t* pos, move_t move){
     u64 from_mask = 1ull << from;
     u64 to_mask = 1ull << to;
     u64 hash = pos->hash ^ zobrist_side;
-    bool irreversible = piece == PAWN;
+    bool irreversible = piece == PAWN; // // pawn moves and captures reset the 50 move clock
 
     u64* pieces = pos->pieces;
     u64* colors = pos->colors;
     piece_t* pieces_in_squares = pos->pieces_in_squares;
 
+    // en passant right only lasts one move
     if(pos->enpassantable) hash ^= zobrist_enpassant[mask_to_index(pos->enpassantable)];
     pos->enpassantable = 0;
 
@@ -1229,6 +1245,7 @@ void do_move_lazy(position_t* pos, move_t move){
         irreversible = true;
     }
 
+    // xor moves the piece, from is set and to is empty or cleared above
     pieces_in_squares[from] = EMPTY_PIECE;
     colors[black] ^= from_mask | to_mask;
     if(move_type == PROMOTION){
@@ -1246,6 +1263,7 @@ void do_move_lazy(position_t* pos, move_t move){
     pos->hash = hash;
     update_castling_rights(pos, from, to); // also updates pos->hash
 
+    // rook, captured pawn and en passant square updates for special moves
     switch(move_type) {
     case DOUBLE_PUSH: {
         i32 enpassant = move_get_spec1(move);
@@ -1307,6 +1325,7 @@ void do_null_move(position_t* pos){
     }
 }
 
+// checks a move (e.g. from the engine or history) against the current legal moves
 bool can_play_move(position_t* pos, move_t move){
     // check if our color and check if piece is on correct place
     if(pos->blacks_turn != move_get_color(move))                                     return false;
@@ -1321,6 +1340,7 @@ bool can_play_move(position_t* pos, move_t move){
     return false;
 }
 
+// standard start position, pieces only
 void reset_position(position_t* pos){
     *pos = (position_t){ 0 };
 
@@ -1349,6 +1369,7 @@ void reset_position(position_t* pos){
     put_piece(pos, CBLACK, KING, 60);
 }
 
+// derives attacks, pins and hash after the pieces were set
 void setup_position(position_t* pos){
     setup_next_turn(pos);
     reset_history(pos);
@@ -1359,6 +1380,7 @@ void chess_reset(position_t* pos){
     setup_position(pos);
 }
 
+// empty board attack tables
 void fill_pseudo_legal_attacks_table(){
     position_t empty_position = { 0 };
     u64 piece_mask;
@@ -1377,6 +1399,7 @@ void fill_pseudo_legal_attacks_table(){
 }
 
 
+// inverse of the attacks table
 void fill_pseudo_legal_attackers_table(){
     position_t empty_position = { 0 };
     u64 piece_mask, mask;
@@ -1430,6 +1453,7 @@ void fill_enpassant_affected_pawns_table(){
     }
 }
 
+// fills all lookup tables, call once at startup
 void init_chess(){
     fill_rays_table();
 
