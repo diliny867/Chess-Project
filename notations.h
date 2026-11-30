@@ -234,10 +234,14 @@ position_t parse_fen(char* fen, void(*put_piece_func)(position_t* pos, bool blac
 
     // En passant target square
     readen += measure_whitespace(fen + readen);
-    if(!is_file_char(fen[readen]) || !is_rank_char(fen[readen + 1])) return finish_pos(&pos);
-    i32 file = fen[readen++] - 'a';
-    i32 rank = fen[readen++] - '1';
-    pos.enpassantable = 1ull << (rank * 8 + file);
+    if(fen[readen] == '-'){
+        readen++;
+    }else{
+        if(!is_file_char(fen[readen]) || !is_rank_char(fen[readen + 1])) return finish_pos(&pos);
+        i32 file = fen[readen++] - 'a';
+        i32 rank = fen[readen++] - '1';
+        pos.enpassantable = 1ull << (rank * 8 + file);
+    }
 
     // Halfmove clock
     readen += measure_whitespace(fen + readen);
@@ -247,7 +251,9 @@ position_t parse_fen(char* fen, void(*put_piece_func)(position_t* pos, bool blac
     // Fullmove counter
     readen += measure_whitespace(fen + readen);
     if(!isdigit(fen[readen])) return finish_pos(&pos);
-    readen += read_unsigned(fen + readen, (u32*)&pos.turns_passed);
+    u32 fullmove = 1;
+    readen += read_unsigned(fen + readen, &fullmove);
+    pos.turns_passed = (fullmove > 0 ? fullmove - 1 : 0) * 2 + (i32)pos.blacks_turn;
 
     return finish_pos(&pos);
 };
@@ -298,8 +304,8 @@ i32 write_move_pgn(char* buf, position_t* pos, move_t move){
     // Check if in check or mate or draw after playing this move
     position_t pos_tmp = *pos;
     do_move_lazy(&pos_tmp, move);
-    if(in_check(&pos_tmp))                     check_char = '+';
-    if(is_checkmate(&pos_tmp) || is_draw(pos)) check_char = '#';
+    if(in_check(&pos_tmp))     check_char = '+';
+    if(is_checkmate(&pos_tmp)) check_char = '#';
 
     // Check if need to write from square
     bool write_rank = false;
