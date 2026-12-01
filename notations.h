@@ -161,8 +161,13 @@ char* position_to_fen(position_t* pos){
 }
 
 // derives the position state, returns it by value
-position_t finish_pos(position_t* pos){
-    setup_position(pos);
+position_t finish_pos(position_t* pos, bool skip_reset_history = false){
+    setup_next_turn(pos);
+    if(!skip_reset_history){
+        i32 halfmoves = pos->halfmove_clock; // but dont reset halfmoves
+        reset_history(pos);
+        pos->halfmove_clock = halfmoves;
+    }
     return *pos;
 }
 
@@ -584,5 +589,5 @@ position_t parse_pgn(char* pgn, void(*do_move_func)(position_t* pos, move_t move
         readen += move_length;
     }
 
-    return finish_pos(&pos);
+    return finish_pos(&pos, true);
 }

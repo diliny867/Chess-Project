@@ -1256,7 +1256,6 @@ void poll_events(position_t* pos){
             printf("Clipboard: <%s>\n", clipboard);
             clear_halfmoves();
             *pos = parse_fen(clipboard, ui_put_piece);
-            setup_game(pos);
             PlaySound(sounds[SOUND_GAME_START]);
         }else{
             char* fen = position_to_fen(pos);
