@@ -1140,7 +1140,7 @@ void play_move(position_t* pos, i32 new_index, i32 arg){
     if(capture){
         move_set_spec2(move, piece_at(pos, new_index));
     }else{
-        move_set_spec2(move, 0x7);
+        move_set_spec2(move, 0);
     }
 
     if(move_is_castling(selected_piece, selected_index, new_index)){
