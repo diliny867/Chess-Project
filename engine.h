@@ -867,7 +867,7 @@ u64 possible_moves[] = { 0, 20, 400, 8902, 197281, 4865609, 119060324, 319590186
 bool perft_at_depth(i32 depth){
     assert(depth <= 10);
 
-    char* fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    const char* fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
     position_t pos = parse_fen(fen, put_piece);
 
     printf("Evaluating from start position: %s\n", fen);

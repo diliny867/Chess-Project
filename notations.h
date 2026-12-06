@@ -45,7 +45,7 @@ i32 write_unsigned(char* buf, u32 num){
     return written;
 }
 // reads decimal digits, returns chars read including the terminating non digit
-i32 read_unsigned(char* buf, u32* num){
+i32 read_unsigned(const char* buf, u32* num){
     i32 read = 0;
     *num = 0;
 
@@ -59,12 +59,12 @@ i32 read_unsigned(char* buf, u32* num){
 }
 
 // lengths of the leading whitespace / non whitespace run
-i32 measure_whitespace(char* str){
+i32 measure_whitespace(const char* str){
     i32 i = 0;
     while(isspace(str[i])) i++;
     return i;
 }
-i32 measure_nonwhitespace(char* str){
+i32 measure_nonwhitespace(const char* str){
     i32 i = 0;
     while(isgraph(str[i])) i++;
     return i;
@@ -180,7 +180,7 @@ i32 index_reverse_file(i32 index){
 }
 // take func ptr, so ui can provide its own handle
 // missing fields keep defaults, a broken board falls back to the start position
-position_t parse_fen(char* fen, void(*put_piece_func)(position_t* pos, bool black, piece_t piece, i32 index)){
+position_t parse_fen(const char* fen, void(*put_piece_func)(position_t* pos, bool black, piece_t piece, i32 index)){
     position_t pos = (position_t){ 0 };
     i32 readen = 0;
 
@@ -415,7 +415,7 @@ piece_t pgn_to_piece(char pgn){
     }
 }
 // matches code text against the legal moves of the given side, sets error if none fits
-move_t pgn_build_move(char* pgn, i32 count, position_t* pos, bool black, bool* error){
+move_t pgn_build_move(const char* pgn, i32 count, position_t* pos, bool black, bool* error){
     if(count <= 0){
         *error = true;
         return 0;
@@ -540,7 +540,7 @@ move_t pgn_build_move(char* pgn, i32 count, position_t* pos, bool black, bool* e
     return create_move(black, from, to, move_type, piece, spec1, spec2);
 }
 // skips whitespace and measures the next word, returns chars advanced
-i32 measure_next_text(char* pgn, i32 *text_length){
+i32 measure_next_text(const char* pgn, i32 *text_length){
     i32 readen = 0;
     readen += measure_whitespace(pgn + readen);
     i32 post_whitespace = readen;
@@ -549,7 +549,7 @@ i32 measure_next_text(char* pgn, i32 *text_length){
     return readen;
 }
 // plays one numbered pair (white move, optional black move), returns chars consumed
-i32 parse_pgn_play_next_move(char* pgn, position_t* pos, void(*do_move_func)(position_t*, move_t), bool* error){
+i32 parse_pgn_play_next_move(const char* pgn, position_t* pos, void(*do_move_func)(position_t*, move_t), bool* error){
     i32 readen = 0;
 
     readen += measure_whitespace(pgn + readen);
@@ -577,7 +577,7 @@ i32 parse_pgn_play_next_move(char* pgn, position_t* pos, void(*do_move_func)(pos
 }
 // take func ptr, so ui can provide its own handle
 // plays moves from the start position until the text ends or a move is invalid
-position_t parse_pgn(char* pgn, void(*do_move_func)(position_t* pos, move_t move)){
+position_t parse_pgn(const char* pgn, void(*do_move_func)(position_t* pos, move_t move)){
     position_t pos = { 0 };
     chess_reset(&pos);
 

@@ -629,11 +629,11 @@ u64 get_attackers(position_t* pos, bool black, i32 index, piece_t piece, u64 blo
 u64 get_all_attackers(position_t* pos, bool black, i32 index, u64 blocking){
     if(blocking){
         u64* pieces = pos->pieces;
-        return pseudo_legal_attackers[black ? BLACK_PAWN_POS : WHITE_PAWN_POS][index] & pieces[PAWN]
-             | pseudo_legal_attackers[KNIGHT][index] & pieces[KNIGHT]
-             | pseudo_legal_attackers[KING][index]   & pieces[KING]
-             | bishop_moves(blocking, index) & (pieces[BISHOP] | pieces[QUEEN])
-             | rook_moves(blocking, index)   & (pieces[ROOK]   | pieces[QUEEN]);
+        return (pseudo_legal_attackers[black ? BLACK_PAWN_POS : WHITE_PAWN_POS][index] & pieces[PAWN])
+             | (pseudo_legal_attackers[KNIGHT][index] & pieces[KNIGHT])
+             | (pseudo_legal_attackers[KING][index]   & pieces[KING])
+             | (bishop_moves(blocking, index) & (pieces[BISHOP] | pieces[QUEEN]))
+             | (rook_moves(blocking, index)   & (pieces[ROOK]   | pieces[QUEEN]));
     }
     return all_pseudo_legal_attackers[black][index] & pos->all_pieces;
 }
@@ -683,13 +683,13 @@ void calculate_pinned(position_t* pos, bool black){
 
 // attack and move generators over whole piece masks, file masks stop shifts from wrapping
 static inline u64 pawns_attack(bool black, u64 piece_mask){
-    return (((piece_mask << 7 & ~FILE_H) | (piece_mask << 9 & ~FILE_A)) &  (black - 1llu)    //white side attacks
-         |  ((piece_mask >> 7 & ~FILE_A) | (piece_mask >> 9 & ~FILE_H)) & ~(black - 1llu));  //black side attacks
+    return ((((piece_mask << 7 & ~FILE_H) | (piece_mask << 9 & ~FILE_A)) &  (black - 1llu))    //white side attacks
+         |  (((piece_mask >> 7 & ~FILE_A) | (piece_mask >> 9 & ~FILE_H)) & ~(black - 1llu)));  //black side attacks
 }
 // single and double pushes to empty squares
 static inline u64 pawns_steps(u64 empties, bool black, u64 piece_mask){
-    return ((((piece_mask << 8) | ((piece_mask & RANK_2) << 16) & (empties << 8)) &  (black - 1llu)              //white side steps
-         |   ((piece_mask >> 8) | ((piece_mask & RANK_7) >> 16) & (empties >> 8)) & ~(black - 1llu)) & empties); //black side steps
+    return (((((piece_mask << 8) | (((piece_mask & RANK_2) << 16) & (empties << 8))) &  (black - 1llu))              //white side steps
+         |   (((piece_mask >> 8) | (((piece_mask & RANK_7) >> 16) & (empties >> 8))) & ~(black - 1llu))) & empties); //black side steps
 }
 static inline u64 knights_attack(u64 piece_mask){
     return (piece_mask << 6 & ~FILE_GH) | (piece_mask << 10 & ~FILE_AB) | (piece_mask << 15 & ~FILE_H) | (piece_mask << 17 & ~FILE_A)

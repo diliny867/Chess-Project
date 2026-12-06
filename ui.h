@@ -160,7 +160,7 @@ Sound sounds[SOUND_COUNT];
 #define PLAYED_TURNS_TEXT_COLOR       (Color){0xC8, 0xC8, 0xC8, 0xFF}
 
 
-Texture2D load_texture(char* file_path){
+Texture2D load_texture(const char* file_path){
     Texture2D texture = LoadTexture(file_path);
     SetTextureFilter(texture, TEXTURE_FILTER_BILINEAR);
     return texture;
@@ -456,12 +456,17 @@ void draw_attacks(u64 mask){
 }
 // arrow between squares, a ring when from == to
 void draw_arrow(i32 from, i32 to){
-    i32 xf, yf, xt, yt;
-    index_to_position(from, &xf, &yf);
+    f32 xf, yf, xt, yt;
+    i32 xfi, yfi, xti, yti;
+    index_to_position(from, &xfi, &yfi);
+    xf = (f32)xfi;
+    yf = (f32)yfi;
     if(from == to){
         DrawRing((Vector2){ xf + HALF_SQUARE_SIDE, yf + HALF_SQUARE_SIDE }, 35, 40, 0, 360, 0, ARROW_COLOR);
     }else {
-        index_to_position(to, &xt, &yt);
+        index_to_position(to, &xti, &yti);
+        xt = (f32)xti;
+        yt = (f32)yti;
         f32 size = hypotf(xt - xf, yt - yf) - 7;
         f32 angle = Vector2LineAngle((Vector2){ xf, yf }, (Vector2){ xt, yt }) * RAD2DEG;
         DrawRectanglePro((Rectangle){ xf + HALF_SQUARE_SIDE, yf + HALF_SQUARE_SIDE, size, 16 }, (Vector2){ 8, 8 }, -angle, ARROW_COLOR);
@@ -641,7 +646,7 @@ void draw_move_with_icon(char* move_text, i32 x, i32 y, i32 font_size, Color col
     if(best_move != 0){ // turn exists
         i32 old_text_size = GuiGetStyle(DEFAULT, TEXT_SIZE);
         GuiSetStyle(DEFAULT, TEXT_SIZE, font_size);
-        GuiDrawText(buf, (Rectangle){ x, y, 999, 0 }, TEXT_ALIGN_LEFT, color);
+        GuiDrawText(buf, (Rectangle){ (f32)x, (f32)y, 999, 0 }, TEXT_ALIGN_LEFT, color);
         GuiSetStyle(DEFAULT, TEXT_SIZE, old_text_size);
     }
 }
@@ -741,7 +746,7 @@ void draw_eval_bar(position_t* pos){
     i32 best_line_y_pos = 110 - best_line_font_size * 2;
 
     // full code as bg
-    GuiLabel((Rectangle){ best_line_x_pos, best_line_y_pos, best_line_width, best_line_height }, line_text);
+    GuiLabel((Rectangle){ (f32)best_line_x_pos, (f32)best_line_y_pos, (f32)best_line_width, (f32)best_line_height }, line_text);
 
     i32 line_move_clicked = -1;
     // buttons for each line move
@@ -766,7 +771,7 @@ void draw_eval_bar(position_t* pos){
             exit = true;
             width = best_line_width - offset;
         }
-        if(gui_hover_button({ best_line_x_pos + offset, best_line_y_pos, width, best_line_height }, "")){
+        if(gui_hover_button((Rectangle){ (f32)(best_line_x_pos + offset), (f32)best_line_y_pos, (f32)width, (f32)best_line_height }, "")){
             line_move_clicked = i;
             break;
         }
@@ -792,7 +797,7 @@ void draw_eval(position_t* pos){
     }
 
     i32 toggle_engine_slider_x_pos = SCREEN_BOARD_SIZE + SCREEN_EVAL_WIDTH + 280;
-    if(GuiToggleSlider((Rectangle){ toggle_engine_slider_x_pos, 18, 64, 32 }, TextFormat("#%d#;#%d#", ICON_CROSS, ICON_OK_TICK), &engine_active)){
+    if(GuiToggleSlider((Rectangle){ (f32)toggle_engine_slider_x_pos, 18, 64, 32 }, TextFormat("#%d#;#%d#", ICON_CROSS, ICON_OK_TICK), &engine_active)){
         if(engine_active) ui_start_search(pos); // engine activated
         else              ui_stop_search();
     }
@@ -823,7 +828,7 @@ void draw_played_turn_entry(position_t* pos, i32 x, i32 y, i32 width, i32 height
 
     DrawRectangle(x, y, turn_text_max_width, height, PLAYED_TURN_NUMBER_BACKGROUND);
     GuiSetStyle(DEFAULT, TEXT_SIZE, font_size);
-    GuiDrawText(turn_text, (Rectangle){ turn_text_x_pos, turn_text_y_pos, turn_text_max_width, height }, TEXT_ALIGN_CENTER, PLAYED_TURN_NUMBER_COLOR);
+    GuiDrawText(turn_text, (Rectangle){ (f32)turn_text_x_pos, (f32)turn_text_y_pos, (f32)turn_text_max_width, (f32)height }, TEXT_ALIGN_CENTER, PLAYED_TURN_NUMBER_COLOR);
 
     int old_text_alignment              = GuiGetStyle(BUTTON, TEXT_ALIGNMENT);
     int old_button_text_color           = GuiGetStyle(BUTTON, TEXT_COLOR_NORMAL);
@@ -846,7 +851,7 @@ void draw_played_turn_entry(position_t* pos, i32 x, i32 y, i32 width, i32 height
     i32 pgn_halfmove_text_max_width = (width - turn_text_max_width) / 2;
     i32 pgn_white_x_pos = turn_text_x_pos + turn_text_max_width;
     i32 pgn_white_y_pos = turn_text_y_pos;
-    if(GuiButton((Rectangle){ pgn_white_x_pos, pgn_white_y_pos, pgn_halfmove_text_max_width, height }, halfmove1_text) && halfmoves_at != halfmove + 1){
+    if(GuiButton((Rectangle){ (f32)pgn_white_x_pos, (f32)pgn_white_y_pos, (f32)pgn_halfmove_text_max_width, (f32)height }, halfmove1_text) && halfmoves_at != halfmove + 1){
         load_at_halfmove(pos, halfmove + 1);
         play_move_sound(pos, halfmoves[halfmove]);
     }
@@ -854,7 +859,7 @@ void draw_played_turn_entry(position_t* pos, i32 x, i32 y, i32 width, i32 height
     i32 pgn_black_x_pos = pgn_white_x_pos + pgn_halfmove_text_max_width;
     i32 pgn_black_y_pos = turn_text_y_pos;
     if(halfmove2 != NULL){
-        if(GuiButton((Rectangle){ pgn_black_x_pos, pgn_black_y_pos, pgn_halfmove_text_max_width, height }, halfmove2_text)&& halfmoves_at != halfmove + 2){
+        if(GuiButton((Rectangle){ (f32)pgn_black_x_pos, (f32)pgn_black_y_pos, (f32)pgn_halfmove_text_max_width, (f32)height }, halfmove2_text)&& halfmoves_at != halfmove + 2){
             load_at_halfmove(pos, halfmove + 2);
             play_move_sound(pos, halfmoves[halfmove + 1]);
         }
@@ -886,7 +891,7 @@ void draw_played_turns(position_t* pos){
     i32 panel_height = 540;
     i32 panel_x_pos = SCREEN_BOARD_SIZE + SCREEN_EVAL_WIDTH + (SCREEN_CONTROLS_WIDTH - panel_width) / 2;
     i32 panel_y_pos = 110;
-    Rectangle panel_rec = (Rectangle){ panel_x_pos, panel_y_pos, panel_width, panel_height };
+    Rectangle panel_rec = (Rectangle){ (f32)panel_x_pos, (f32)panel_y_pos, (f32)panel_width, (f32)panel_height };
 
     i32 background_color = GuiGetStyle(DEFAULT, BACKGROUND_COLOR);
     i32 scrollbar_width = GuiGetStyle(LISTVIEW, SCROLLBAR_WIDTH);
@@ -897,7 +902,7 @@ void draw_played_turns(position_t* pos){
     i32 content_height_min = panel_height - (border_width-1)*2;
     i32 content_height = maxv(content_height_turns, content_height_min);
     i32 content_width = panel_width - (border_width-1)*2 - (content_height > content_height_min ? scrollbar_width : 0);
-    Rectangle content_rec = (Rectangle){ 0, 0, content_width, content_height };
+    Rectangle content_rec = (Rectangle){ 0, 0, (f32)content_width, (f32)content_height };
     i32 turn_entry_width = content_rec.width;
 
     GuiSetStyle(DEFAULT, BACKGROUND_COLOR, ColorToInt(PLAYED_TURNS_PANEL_BACKGROUND));
@@ -945,22 +950,22 @@ void draw_controls(position_t* pos){
     i32 buttons_y_bottom_offset = 100;
 
     GuiSetIconScale(buttons_scale);
-    if(GuiIconButtonActivatable((Rectangle){ buttons_x_pos, SCREEN_BOARD_SIZE - buttons_y_bottom_offset, buttons_size, buttons_size }, ICON_PLAYER_PREVIOUS, true)/* && game_state == GAME*/){
+    if(GuiIconButtonActivatable((Rectangle){ (f32)(buttons_x_pos), (f32)(SCREEN_BOARD_SIZE - buttons_y_bottom_offset), (f32)buttons_size, (f32)buttons_size }, ICON_PLAYER_PREVIOUS, true)/* && game_state == GAME*/){
         load_first_halfmove_sound(pos);
     }
-    if(GuiIconButtonActivatable((Rectangle){ buttons_x_pos + buttons_x_advance, SCREEN_BOARD_SIZE - buttons_y_bottom_offset, buttons_size, buttons_size }, ICON_UNDO, true)/* && game_state == GAME*/){
+    if(GuiIconButtonActivatable((Rectangle){ (f32)(buttons_x_pos + buttons_x_advance), (f32)(SCREEN_BOARD_SIZE - buttons_y_bottom_offset), (f32)buttons_size, (f32)buttons_size }, ICON_UNDO, true)/* && game_state == GAME*/){
         load_previous_halfmove_sound(pos);
     }
-    if(GuiIconButtonActivatable((Rectangle){ buttons_x_pos + buttons_x_advance*2, SCREEN_BOARD_SIZE - buttons_y_bottom_offset, buttons_size, buttons_size }, ICON_REDO, true)/* && game_state == GAME*/){
+    if(GuiIconButtonActivatable((Rectangle){ (f32)(buttons_x_pos + buttons_x_advance*2), (f32)(SCREEN_BOARD_SIZE - buttons_y_bottom_offset), (f32)buttons_size, (f32)buttons_size }, ICON_REDO, true)/* && game_state == GAME*/){
         load_next_halfmove_sound(pos);
     }
-    if(GuiIconButtonActivatable((Rectangle){ buttons_x_pos + buttons_x_advance*3, SCREEN_BOARD_SIZE - buttons_y_bottom_offset, buttons_size, buttons_size }, ICON_PLAYER_NEXT, true)/* && game_state == GAME*/){
+    if(GuiIconButtonActivatable((Rectangle){ (f32)(buttons_x_pos + buttons_x_advance*3), (f32)(SCREEN_BOARD_SIZE - buttons_y_bottom_offset), (f32)buttons_size, (f32)buttons_size }, ICON_PLAYER_NEXT, true)/* && game_state == GAME*/){
         load_last_halfmove_sound(pos);
     }
 }
 void draw_help_tooltip(){
     i32 font_size = 18;
-    char* tooltip_text = "Press H to open help menu";
+    const char* tooltip_text = "Press H to open help menu";
     i32 text_width = MeasureText(tooltip_text, font_size);
     i32 x_pos = SCREEN_BOARD_SIZE + SCREEN_EVAL_WIDTH + (SCREEN_CONTROLS_WIDTH - text_width) / 2;
     i32 y_pos = SCREEN_HEIGHT - 24;
