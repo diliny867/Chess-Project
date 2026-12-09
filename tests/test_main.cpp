@@ -1,13 +1,5 @@
-// unit tests for the chess engine headers
-//
-// build and run:
-//   g++ -std=c++17 -O2 -I.. -Istubs test_main.cpp -o chess_tests -pthread && ./chess_tests
-// or use the Makefile in this folder
-//
 // usage: chess_tests [filter] [--list]
 //   filter   run only tests whose "suite.name" contains the text, e.g. "perft" or "castling.rights"
-//
-// the project headers define globals, so everything is compiled as a single translation unit
 
 #include "test_helpers.h"
 

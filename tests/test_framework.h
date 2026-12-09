@@ -1,7 +1,5 @@
 #pragma once
 
-// minimal self contained test framework, no external dependencies
-// std headers first, because the project headers define macros like sign, get_bit and unreachable
 #include <algorithm>
 #include <cstdio>
 #include <cstring>

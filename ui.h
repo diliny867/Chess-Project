@@ -1191,6 +1191,7 @@ void setup_game(position_t* pos, bool can_start_engine = true){
     if(can_start_engine && engine_active) ui_start_search(pos);
 }
 void reset_engine_ui(){
+    ui_stop_search();
     // engine_active = 0;
     evaluation_bar = 0;
     best_move = 0;
@@ -1261,6 +1262,8 @@ void poll_events(position_t* pos){
             printf("Clipboard: <%s>\n", clipboard);
             clear_halfmoves();
             *pos = parse_fen(clipboard, ui_put_piece);
+            start_position = *pos;
+            if(engine_active) ui_start_search(pos);
             PlaySound(sounds[SOUND_GAME_START]);
         }else{
             char* fen = position_to_fen(pos);
